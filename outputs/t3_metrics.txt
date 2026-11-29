@@ -1,0 +1,63 @@
+Task 3: LLM Incident Estimate Evaluation
+Seattle police incident data, 2022-2024
+
+Top-5 ties are broken by estimated incident
+counts, then alphabetically.
+Percentage error excludes actual zero counts.
+Correlation uses matched neighbourhoods only.
+
+============================================================
+model: openai/gpt-oss-120b
+condition: without_data
+matched_neighbourhoods: 58
+spearman_correlation: 0.380914529898156
+top5_overlap: 2
+median_percentage_error: 55.85367914167441
+actual_top5: ['CAPITOL HILL', 'DOWNTOWN COMMERCIAL', 'NORTHGATE', 'QUEEN ANNE', 'SLU/CASCADE']
+predicted_top5: ['CAPITOL HILL', 'CHINATOWN/INTERNATIONAL DISTRICT', 'DOWNTOWN COMMERCIAL', 'SODO', 'UNIVERSITY']
+skipped_count: 0
+skipped_neighbourhoods: []
+invented_count: 0
+invented_neighbourhoods: []
+
+============================================================
+model: openai/gpt-oss-120b
+condition: with_data
+matched_neighbourhoods: 58
+spearman_correlation: 0.9796602612358571
+top5_overlap: 5
+median_percentage_error: 0.003142253622814396
+actual_top5: ['CAPITOL HILL', 'DOWNTOWN COMMERCIAL', 'NORTHGATE', 'QUEEN ANNE', 'SLU/CASCADE']
+predicted_top5: ['CAPITOL HILL', 'DOWNTOWN COMMERCIAL', 'NORTHGATE', 'QUEEN ANNE', 'SLU/CASCADE']
+skipped_count: 0
+skipped_neighbourhoods: []
+invented_count: 0
+invented_neighbourhoods: []
+
+============================================================
+model: gemini-3.5-flash-lite
+condition: without_data
+matched_neighbourhoods: 58
+spearman_correlation: 0.7368152111625007
+top5_overlap: 2
+median_percentage_error: 48.90164980402881
+actual_top5: ['CAPITOL HILL', 'DOWNTOWN COMMERCIAL', 'NORTHGATE', 'QUEEN ANNE', 'SLU/CASCADE']
+predicted_top5: ['BELLTOWN', 'CAPITOL HILL', 'CHINATOWN/INTERNATIONAL DISTRICT', 'DOWNTOWN COMMERCIAL', 'PIONEER SQUARE']
+skipped_count: 0
+skipped_neighbourhoods: []
+invented_count: 0
+invented_neighbourhoods: []
+
+============================================================
+model: gemini-3.5-flash-lite
+condition: with_data
+matched_neighbourhoods: 58
+spearman_correlation: 0.9163882632455084
+top5_overlap: 5
+median_percentage_error: 0.003142253622814396
+actual_top5: ['CAPITOL HILL', 'DOWNTOWN COMMERCIAL', 'NORTHGATE', 'QUEEN ANNE', 'SLU/CASCADE']
+predicted_top5: ['CAPITOL HILL', 'DOWNTOWN COMMERCIAL', 'NORTHGATE', 'QUEEN ANNE', 'SLU/CASCADE']
+skipped_count: 0
+skipped_neighbourhoods: []
+invented_count: 0
+invented_neighbourhoods: []

@@ -1,0 +1,59 @@
+{
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "retrieved_at": "2026-11-29T19:43:43.499794+00:00",
+  "request": {
+    "system_instruction": {
+      "parts": [
+        {
+          "text": "Follow the user's instructions."
+        }
+      ]
+    },
+    "contents": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Reply with only the word SUCCESS."
+          }
+        ]
+      }
+    ],
+    "generationConfig": {
+      "temperature": 0
+    }
+  },
+  "response": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "SUCCESS",
+              "thoughtSignature": "EpYBCpMBAVjVB3tPPtaVovi3+/MG+W/gFbodjdAsc03T27DcbEONMTwP1HGrbBUO23ldPtBA5iJlIAbbEagrboCdcQXza+aZLX7mU/oCPAuoQuDYB49quWDly2SwUdDwyV47+VdfhkCd0A+RlLDSpR3Gy5z0v1jIaoaFUjaXwouA0OArHhAOXDvDDA2XPq8jBPZCu97n0zMv"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 15,
+      "candidatesTokenCount": 1,
+      "totalTokenCount": 16,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 15
+        }
+      ],
+      "serviceTier": "standard"
+    },
+    "modelVersion": "gemini-3.5-flash-lite",
+    "responseId": "boAMa8e2Nb6hkPIPtc_rmAQ"
+  },
+  "answer": "SUCCESS"
+}
