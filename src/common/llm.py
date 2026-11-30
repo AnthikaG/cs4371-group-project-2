@@ -1,6 +1,8 @@
 """Shared LLM client and numerical grounding checks."""
 
+import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -22,6 +24,7 @@ MAIN_MODEL = "openai/gpt-oss-120b"
 SECOND_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 LAST_CALL = {}
+NUMBER_PATTERN = r"[-+]?\d+(?:,\d{3})*(?:\.\d+)?"
 
 
 def chat(system, user, model=MAIN_MODEL):
@@ -152,16 +155,136 @@ def extract_numbers(text):
         "\u2212": "-"
     }))
 
-    pattern = r"[-+]?\d+(?:,\d{3})*(?:\.\d+)?"
-
     return {
         Decimal(value.replace(",", ""))
-        for value in re.findall(pattern, str(text))
+        for value in re.findall(NUMBER_PATTERN, str(text))
     }
 
 
-def check_numbers(text, rows):
-    """Return True only when all numbers occur in source rows."""
+def _records_for_number_check(rows):
+    if hasattr(rows, "to_json"):
+        try:
+            return _records_for_number_check(
+                json.loads(rows.to_json(orient="records"))
+            )
+        except (TypeError, ValueError):
+            return []
+
+    if isinstance(rows, (list, tuple)):
+        return [
+            record
+            for item in rows
+            for record in _records_for_number_check(item)
+        ]
+
+    if isinstance(rows, dict):
+        if "neighbourhood" in rows or "neighborhood" in rows:
+            return [rows]
+        return [
+            record
+            for item in rows.values()
+            for record in _records_for_number_check(item)
+        ]
+
+    if not isinstance(rows, str):
+        return []
+
+    try:
+        decoded = json.loads(rows)
+    except json.JSONDecodeError:
+        decoded = None
+    if decoded is not None:
+        return _records_for_number_check(decoded)
+
+    records = []
+    for block in re.split(r"\n\s*\n", rows):
+        lines = block.splitlines()
+        for index, line in enumerate(lines):
+            try:
+                headers = next(csv.reader([line]))
+            except csv.Error:
+                continue
+            normalized = {header.strip().lower() for header in headers}
+            if not ({"neighbourhood", "neighborhood"} & normalized):
+                continue
+            records.extend(
+                record for record in csv.DictReader(
+                    io.StringIO("\n".join(lines[index:]))
+                )
+            )
+            break
+    if records:
+        return records
+
+    for line in rows.splitlines():
+        match = re.match(r"^\s*([^:]+):\s*(.*)$", line)
+        if match:
+            records.append({
+                "neighbourhood": match.group(1).strip(),
+                "facts": match.group(2),
+            })
+    return records
+
+
+def _numbered_rows(rows):
+    values_by_label = {}
+    for record in _records_for_number_check(rows):
+        labels = []
+        for key in ("neighbourhood", "neighborhood", "month_name"):
+            label = record.get(key)
+            if isinstance(label, str) and label.strip():
+                labels.append(label.strip())
+        if not labels:
+            continue
+
+        values = extract_numbers(json.dumps(record, default=str))
+        for label in labels:
+            values_by_label.setdefault(label, set()).update(values)
+    return values_by_label
+
+
+def _numbers_match_nearby_labels(text, rows):
+    values_by_label = _numbered_rows(rows)
+    if not values_by_label:
+        return True
+
+    label_patterns = []
+    for label, values in values_by_label.items():
+        if label.upper() == "CITY":
+            pattern = r"(?<!\w)CITY(?!\w|[- ]wide\b)"
+            flags = 0
+        else:
+            pattern = r"(?<!\w)" + re.escape(label) + r"(?!\w)"
+            flags = re.IGNORECASE
+        label_patterns.append((label, re.compile(pattern, flags), values))
+
+    segments = re.split(r"(?<=[.!?])\s+|[;\n]+", str(text))
+    for segment in segments:
+        labels = []
+        for label, pattern, values in label_patterns:
+            labels.extend(
+                (match.start(), match.end(), label, values)
+                for match in pattern.finditer(segment)
+            )
+        if not labels:
+            continue
+
+        for number in re.finditer(NUMBER_PATTERN, segment):
+            number_value = Decimal(number.group(0).replace(",", ""))
+            number_position = (number.start() + number.end()) / 2
+            nearest_label = min(
+                labels,
+                key=lambda label: abs(
+                    (label[0] + label[1]) / 2 - number_position
+                ),
+            )
+            if number_value not in nearest_label[3]:
+                return False
+    return True
+
+
+def check_numbers(text, rows, row_context=None):
+    """Check global number presence, then validate numbers beside row labels."""
 
     if hasattr(rows, "to_json"):
         source = rows.to_json(orient="records")
@@ -170,6 +293,10 @@ def check_numbers(text, rows):
     else:
         source = json.dumps(rows, default=str)
 
-    return extract_numbers(text).issubset(
-        extract_numbers(source)
+    if not extract_numbers(text).issubset(extract_numbers(source)):
+        return False
+
+    return _numbers_match_nearby_labels(
+        text,
+        rows if row_context is None else row_context,
     )

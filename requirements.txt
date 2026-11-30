@@ -4,3 +4,4 @@ pyarrow
 requests
 python-dotenv
 scipy
+streamlit>=1.49

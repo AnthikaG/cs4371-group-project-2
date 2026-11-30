@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.common.parquet import read_parquet
 from src.common.llm import chat, check_numbers, MAIN_MODEL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,7 +67,7 @@ def monthly_table(month):
     """Calculate the selected-month metrics for every neighbourhood."""
 
     month = normalize_month(month)
-    df = pd.read_parquet(DATA_FILE)
+    df = read_parquet(DATA_FILE)
 
     df = df[df["year"].between(2022, 2024)]
 
