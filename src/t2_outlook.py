@@ -177,7 +177,7 @@ def generate_summary(rows):
                 MAIN_MODEL
             )
 
-            if check_numbers(summary, rows):
+            if check_numbers(summary, rows, require_numbers=True):
                 return summary, True
 
         except RuntimeError:

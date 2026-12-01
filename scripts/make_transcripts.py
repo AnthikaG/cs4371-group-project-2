@@ -183,6 +183,9 @@ def main():
         )
         raise SystemExit(2)
 
+    if os.getenv("SAFESTAY_DEBUG") == "1" and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
+
     import src.common.llm as llm
     import src.t5_assistant as assistant
 

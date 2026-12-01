@@ -438,7 +438,7 @@ def generate_summary(places, neighbourhoods):
                 SYSTEM_PROMPT, user, MAIN_MODEL
             )
 
-            if check_numbers(summary, source):
+            if check_numbers(summary, source, require_numbers=True):
                 return summary, True
 
         except RuntimeError:

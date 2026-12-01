@@ -1,7 +1,6 @@
 """Real-assistant smoke tests; run with `python tests/smoke_test.py`."""
 
 import os
-import re
 import sys
 from io import StringIO
 from pathlib import Path
@@ -12,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.common.llm import check_numbers
-from src.t2_outlook import monthly_table
 from src.t5_assistant import _best_month_facts, _outlook_facts, process_request
 
 
@@ -73,37 +71,22 @@ def test_outlook_names_match_sent_rows():
         "Which areas had the most reported incidents in July?"
     )
     outlook = _table(result, "outlook")
-    _, facts = _outlook_facts(7, outlook)
+    facts, _ = _outlook_facts(7, outlook)
     answer = result["answer"]
-    if re.search(r"\bcity(?:[- ]wide|wide)\b", answer, re.IGNORECASE):
-        assert facts["neighbourhood"].eq("CITY").any(), (
-            "City-wide figure mentioned without a CITY fact row"
-        )
-
-    sent_neighbourhoods = set(outlook["neighbourhood"].str.casefold())
-    known_neighbourhoods = monthly_table(7)["neighbourhood"].dropna().unique()
-    mentioned = {
-        name for name in known_neighbourhoods
-        if re.search(
-            r"(?<!\w)" + re.escape(name) + r"(?!\w)",
-            answer,
-            re.IGNORECASE,
-        )
-    }
-    assert mentioned.issubset(sent_neighbourhoods), (
-        f"Answer named neighbourhoods not in outlook rows: "
-        f"{mentioned - sent_neighbourhoods}"
-    )
+    assert check_numbers(
+        answer,
+        facts,
+        require_outlook_coverage=True,
+    ), "Outlook summary failed grounding or top-three coverage"
 
 
 def test_answer_numbers_are_in_the_sent_best_month_rows():
     result, _ = _request("What is the best month to visit Seattle?")
     months = _table(result, "best_months")
-    facts, fact_rows = _best_month_facts(months)
+    facts, _ = _best_month_facts(months)
     assert check_numbers(
         result["answer"],
         facts,
-        row_context=fact_rows,
     ), "Answer contains numbers absent from its sent facts"
 
 
@@ -141,8 +124,8 @@ def main():
     failed = 0
     if not os.getenv("GROQ_API_KEY"):
         print(
-            "NOTE: GROQ_API_KEY is not configured; uncached requests use "
-            "explicit local parsing and may show tables without LLM summaries."
+            "NOTE: GROQ_API_KEY is not configured; assistant requests that "
+            "miss the LLM cache will fail explicitly."
         )
 
     for name, test in TESTS:

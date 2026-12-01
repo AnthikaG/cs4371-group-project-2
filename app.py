@@ -165,7 +165,8 @@ def _show_message_sources(message: Dict[str, Any]) -> None:
 
 def _render_chat_message(message: Dict[str, Any]) -> None:
     with st.chat_message(message["role"]):
-        st.markdown(message.get("content", ""))
+        content = message.get("content", "").replace("$", "&#36;")
+        st.markdown(content)
         if message["role"] == "assistant":
             for table_name, csv_text in (message.get("tables") or {}).items():
                 st.caption(f"Table: {table_name}")

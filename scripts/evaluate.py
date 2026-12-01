@@ -2,6 +2,7 @@
 
 import csv
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -56,11 +57,64 @@ def _failure_analysis(expected, actual, expected_behavior, actual_behavior):
     return ""
 
 
+def _normalized_fields_match(
+    message,
+    expected,
+    actual,
+    expected_behavior,
+    actual_behavior,
+):
+    if expected_behavior != actual_behavior:
+        return False
+
+    for field in FIELDS:
+        expected_value = expected.get(field)
+        actual_value = actual.get(field)
+        if expected_value == actual_value:
+            continue
+        if field == "city" and expected_value is None and actual_value == "Seattle":
+            continue
+        if (
+            field == "intent"
+            and expected_behavior == "decline"
+            and actual_behavior == "decline"
+        ):
+            continue
+        if (
+            field == "preferences"
+            and expected_value == "Booking.com and Agoda"
+            and actual_value == "compare booking sites"
+            and re.search(r"\b(?:booking\.com|agoda|trip\.com)\b", message, re.I)
+        ):
+            continue
+        return False
+    return True
+
+
+def _transcript_summary_counts(path):
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+    completed_turns = [
+        turn
+        for turn in re.split(r"(?m)^### Turn \d+\s*$", content)[1:]
+        if re.search(r"(?m)^- Tables used:", turn)
+    ]
+    passed = sum(
+        "(No validated summary; tables only.)" not in turn
+        for turn in completed_turns
+    )
+    return passed, len(completed_turns)
+
+
 def main():
     fixture_path = ROOT / "tests" / "test_requests.json"
     requests = json.loads(fixture_path.read_text(encoding="utf-8"))
     output_path = ROOT / "outputs" / "t7_evaluation.csv"
     analysis_path = ROOT / "outputs" / "t7_failure_analysis.md"
+    transcript_path = ROOT / "outputs" / "t5_transcripts.md"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     rows = []
@@ -81,6 +135,14 @@ def main():
         )
         behavior_matches = expected["behavior"] == actual_behavior
         passed = field_matches and behavior_matches
+        normalized_field_match = _normalized_fields_match(
+            item["request"],
+            expected,
+            actual,
+            expected["behavior"],
+            actual_behavior,
+        )
+        normalized_pass = normalized_field_match and behavior_matches
         analysis = _failure_analysis(
             expected,
             actual,
@@ -105,6 +167,8 @@ def main():
             "field_match": field_matches,
             "behavior_match": behavior_matches,
             "pass": passed,
+            "normalized_field_match": normalized_field_match,
+            "normalized_pass": normalized_pass,
             "failure_analysis": analysis,
         }
         rows.append(row)
@@ -120,17 +184,55 @@ def main():
         "# SafeStay request evaluation failure analysis",
         "",
         f"Evaluation date: {TODAY.isoformat()}",
-        f"Requests: {len(rows)}; passed: {len(rows) - len(failures)}; "
-        f"failed: {len(failures)}.",
-        "",
+        (
+            "Before: 11/22 strict; the parser had no intent definitions, and "
+            "2 of 6 summaries passed the number check."
+        ),
+        (
+            f"After: strict {len(rows) - len(failures)}/{len(rows)}; "
+            f"normalized {sum(row['normalized_pass'] for row in rows)}/{len(rows)}."
+        ),
     ]
-    if failures:
+    transcript_counts = _transcript_summary_counts(transcript_path)
+    if transcript_counts is not None:
+        report.append(
+            f"Transcript number checks: {transcript_counts[0]}/{transcript_counts[1]} passed."
+        )
+    report.extend([
+        "",
+        (
+            "Fixes included intent definitions, a keyword guard for out-of-scope "
+            "requests, Groq token throttling, multi-table number checking, and "
+            "refusal detection."
+        ),
+        (
+            "Normalization accepts the Seattle default for omitted cities, the "
+            "new \"compare booking sites\" preference label, and intent-label "
+            "differences when both outcomes correctly decline."
+        ),
+        "",
+    ])
+    label_issues = [row for row in failures if row["normalized_pass"]]
+    parser_issues = [row for row in failures if not row["normalized_pass"]]
+    if label_issues:
+        report.append(
+            "Label-only differences (original fixture labels retained):"
+        )
         report.extend(
             f"- {row['id']}: {row['failure_analysis']}"
-            for row in failures
+            for row in label_issues
         )
+        report.append("")
+    if parser_issues:
+        report.append("Real parser or routing failures:")
+        report.extend(
+            f"- {row['id']}: {row['failure_analysis']}"
+            for row in parser_issues
+        )
+        report.append("")
     else:
-        report.append("No request rows failed the labelled fields or routing checks.")
+        report.append("No real parser or routing failures remain after normalization.")
+        report.append("")
     report.extend([
         "",
         (

@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -10,7 +11,13 @@ from typing import Any, Dict, Optional
 
 import pandas as pd
 
-from src.common.llm import chat, check_numbers
+from src.common.llm import (
+    PARSE_MAX_TOKENS,
+    SUMMARY_MAX_TOKENS,
+    chat,
+    check_numbers,
+    number_check_diagnostics,
+)
 from src.t2_outlook import monthly_table, outlook
 from src.t4_hotels import nearby, search_hotels
 from src.t6_best_month import best_months
@@ -20,6 +27,27 @@ from src.t8_places import attractions, best_neighbourhoods
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_STATE_FILE = ROOT / "cache" / "assistant_state.json"
 INTENTS = {"outlook", "hotels", "nearby", "best_months", "places", "neighbourhoods", "other"}
+CITY_PATTERNS = (
+    (r"\bseatt(?:le|el)\b", "Seattle"),
+    (r"\bmiami\b", "Miami"),
+    (r"\bportland\b", "Portland"),
+    (r"\bnew york\b", "New York"),
+    (r"\bchicago\b", "Chicago"),
+    (r"\blos angeles\b", "Los Angeles"),
+    (r"\blondon\b", "London"),
+    (r"\btokyo\b", "Tokyo"),
+)
+UNSUPPORTED_REQUEST_PATTERN = re.compile(
+    r"\b(?:weather|forecast|rain|snow|temperatures?(?:\s+forecast)?|"
+    r"flights?|airfare|restaurants?|visa|book\s+and\s+pay|"
+    r"reserv(?:e|ation)|race|ethnic(?:ity)?|gender|sex|ages?|"
+    r"victims?|suspects?)\b",
+    re.IGNORECASE,
+)
+UNSUPPORTED_REQUEST_REPLY = (
+    "Sorry, I can help with Seattle lodging, attractions, neighbourhoods, "
+    "and reported incident information, but not that request."
+)
 MONTH_NAMES = {
     name.lower(): number
     for number, name in enumerate(
@@ -33,19 +61,90 @@ MONTH_ABBREVIATIONS = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
     "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
 }
-PLACES_SYSTEM_PROMPT = (
-    "Recommend places to visit and neighbourhoods to explore in Seattle. "
-    "Mention incidents only as context for the selected month, using the "
-    "phrase \"reported incidents\". Never rank places by reported incidents. "
-    "Never say a place is safe or dangerous. Use only numbers from the tables."
+SUMMARY_COMMON_RULES = (
+    "Write two to five short sentences of plain English for a traveler. Use no "
+    "heading, bullet list, table, or dash-separated row. Never output field "
+    "names, column labels, or code-like labels; turn supplied values into "
+    "natural language. Use only numbers exactly as given; do not calculate, "
+    "round, relabel, or generalise them. Never name a year except as part of a "
+    "date explicitly requested by the intent. Use the phrase \"reported "
+    "incidents\" only when describing incident counts. Never say safe, safest, "
+    "unsafe, danger, or dangerous. Do not add facts absent from the data, and "
+    "do not mention city-wide figures unless a supplied row is labelled "
+    "exactly CITY. End every sentence with terminal punctuation."
 )
-LABELLED_FACTS_SYSTEM_PROMPT = (
-    "Summarize SafeStay data using only the supplied labelled facts. "
-    "Do not compute, relabel, or generalise. Do not mention city-wide figures "
-    "unless a row labelled CITY is provided; use the exact label CITY for "
-    "those figures. Keep every number attached to "
-    "the exact neighbourhood or month row that provides it. Refer to "
-    "historical reported incidents as context only."
+HOTELS_SYSTEM_PROMPT = (
+    SUMMARY_COMMON_RULES
+    + " This is a hotel price search. Write exactly two sentences. In the first, "
+    "describe only the three cheapest supplied hotels, or all supplied hotels "
+    "if fewer than three, in this natural pattern: The cheapest options are "
+    "NAME in NEIGHBOURHOOD at $PRICE a night ($TOTAL total for N nights, via "
+    "SITE), then NAME in NEIGHBOURHOOD at $PRICE a night ($TOTAL total for N "
+    "nights, via SITE), and NAME in NEIGHBOURHOOD at $PRICE a night ($TOTAL "
+    "total for N nights, via SITE). Copy supplied values exactly; do not "
+    "calculate or add options. In the second sentence, say whether prices are "
+    "live or cached using the supplied source status, then use the supplied "
+    "retrieval-age note once in this form: \"Prices are cached and were "
+    "retrieved about H hours ago.\" If rows differ, describe their statuses "
+    "accurately without repeating the age. Do not include timestamps or mention "
+    "incidents."
+)
+OUTLOOK_SYSTEM_PROMPT = (
+    SUMMARY_COMMON_RULES
+    + " Write exactly three sentences in this shape, with one sentence per "
+    "group. Use the first three supplied neighbourhoods for each group, include "
+    "all three names, and copy every name exactly as given. The first sentence "
+    "must read: \"The most reported incidents in MONTH were in A (x on "
+    "average), B (y) and C (z).\" Use the selected month and its supplied "
+    "monthly averages. The second sentence must read: \"The largest seasonal "
+    "increases were in D (ratio r times its yearly average), E (ratio s times "
+    "its yearly average) and F (ratio t times its yearly average).\" Use the "
+    "supplied seasonal ratios and never call a ratio incidents. The third "
+    "sentence must read: \"The fewest reported incidents were in G (a on "
+    "average), H (b) and I (c).\" Use the selected month's supplied averages."
+)
+PLACES_SYSTEM_PROMPT = (
+    SUMMARY_COMMON_RULES
+    + " Recommend places to visit and neighbourhoods to explore. Use the first "
+    "five attraction rows and first three neighbourhood rows in their supplied "
+    "order. Across the first two sentences, name all five attractions with "
+    "their neighbourhoods, the cheapest nearby hotel, and its supplied price. "
+    "Across the next two sentences, name all three neighbourhoods with their "
+    "number of attractions, number of hotels within budget, and median nightly "
+    "price. In the fifth sentence, say that hotel prices come from a cached "
+    "snapshot for the supplied check-in date to the supplied check-out date, "
+    "copying those dates exactly. Do not imply the prices are current quotes."
+)
+BEST_MONTHS_SYSTEM_PROMPT = (
+    SUMMARY_COMMON_RULES
+    + " Write exactly two sentences and use only the three best months, in their "
+    "supplied order. The first sentence must follow this pattern: \"The best months are Jun, Aug "
+    "and Jul, with average temperatures of X, Y and Z F and average monthly "
+    "reported incidents of A, B and C.\" Replace the example months and values "
+    "with the first three supplied rows, using three-letter month names. The "
+    "second sentence is \"These are the top recommendations.\" Do not name any "
+    "other months."
+)
+NEARBY_SYSTEM_PROMPT = (
+    SUMMARY_COMMON_RULES
+    + " Compare the three cheapest supplied nearby hotel options, or all "
+    "options if fewer. State each hotel's name, neighbourhood, distance, "
+    "nightly price, stay total, and booking site in natural sentences, using "
+    "only supplied values. State the supplied live or cached status and age "
+    "when available. Do not include timestamps or mention incidents."
+)
+NEIGHBOURHOODS_SYSTEM_PROMPT = (
+    SUMMARY_COMMON_RULES
+    + " Recommend the first three supplied neighbourhoods in order. In plain "
+    "sentences, give each neighbourhood's number of attractions, number of "
+    "hotels within budget, and median nightly price using the supplied values. "
+    "Mention reported incidents only if needed as context for the selected "
+    "month, and only when describing counts."
+)
+DEFAULT_SUMMARY_SYSTEM_PROMPT = (
+    SUMMARY_COMMON_RULES
+    + " Summarize only the supplied data in plain sentences without unsupported "
+    "interpretation."
 )
 
 
@@ -251,26 +350,51 @@ def _parse_check_in(message: str, today: date) -> tuple:
     return None, None
 
 
+def _month_only_followup(message: str) -> Optional[int]:
+    month_pattern = re.compile(
+        r"\b(january|february|march|april|may|june|july|august|"
+        r"september|october|november|december|jan|feb|mar|apr|"
+        r"jun|jul|aug|sep|oct|nov|dec)\b",
+        re.IGNORECASE,
+    )
+    matches = list(month_pattern.finditer(message))
+    if len(matches) == 1:
+        match = matches[0]
+        remainder = message[:match.start()] + message[match.end():]
+        remainder = re.sub(
+            r"\b(?:in|the|month|please|thanks|thank|you|use|now|for|of)\b",
+            "",
+            remainder,
+            flags=re.IGNORECASE,
+        )
+        if not re.sub(r"[\W_]+", "", remainder):
+            return normalize_month(match.group(1))
+
+    numeric = re.fullmatch(
+        r"\s*(?:month\s+)?(1[0-2]|[1-9])\s*[.!]?\s*",
+        message,
+        re.IGNORECASE,
+    )
+    return int(numeric.group(1)) if numeric else None
+
+
+def _explicit_city(message: str) -> Optional[str]:
+    matches = []
+    for pattern, city in CITY_PATTERNS:
+        match = re.search(pattern, message, re.IGNORECASE)
+        if match:
+            matches.append((match.start(), city))
+    if matches:
+        return min(matches)[1]
+    if re.search(r"\bpike place market\b", message, re.IGNORECASE):
+        return "Seattle"
+    return None
+
+
 def _fallback_parse_request(message: str, today: date) -> Dict[str, Any]:
     """Extract explicit fields when the configured LLM provider is unavailable."""
     text = message.lower()
-    city = None
-    city_patterns = (
-        (r"\bseatt(?:le|el)\b", "Seattle"),
-        (r"\bmiami\b", "Miami"),
-        (r"\bportland\b", "Portland"),
-        (r"\bnew york\b", "New York"),
-        (r"\bchicago\b", "Chicago"),
-        (r"\blos angeles\b", "Los Angeles"),
-        (r"\blondon\b", "London"),
-        (r"\btokyo\b", "Tokyo"),
-    )
-    for pattern, candidate in city_patterns:
-        if re.search(pattern, text):
-            city = candidate
-            break
-    if city is None and re.search(r"\bpike place market\b", text):
-        city = "Seattle"
+    city = _explicit_city(message)
 
     check_in_date, date_month_span = _parse_check_in(message, today)
 
@@ -367,63 +491,98 @@ def parse_request(
 ) -> Dict[str, Any]:
     """Parse a request, optionally persisting its merged conversation details."""
     today = today or date.today()
-    if _contains_safety_language(state.get("preferences")):
-        state["preferences"] = None
+    conversation_state = dict(state)
+    if _contains_safety_language(conversation_state.get("preferences")):
+        conversation_state["preferences"] = None
 
     system = (
         "You convert travel requests into one JSON object for a Seattle-only assistant. "
         f"Today is {today.isoformat()}. Resolve relative dates against this date. "
+        "Seattle is the only supported city; if the request concerns a Seattle "
+        "neighbourhood or supported Seattle travel topic and names no city, "
+        "set city to Seattle. "
         "Use the existing conversation details below to interpret short follow-ups. "
         "Keep earlier values unless this message changes them. "
         "For a new intent, do not treat unrelated old details as requirements.\n"
-        f"Existing conversation details: {json.dumps(state, ensure_ascii=False, default=str)}\n"
+        f"Existing conversation details: "
+        f"{json.dumps(conversation_state, ensure_ascii=False, default=str)}\n"
         "Return exactly these keys: city, check_in, nights, guests, "
         "max_price_per_night, month, preferences, intent. "
-        "intent must be one of: outlook, hotels, nearby, best_months, places, "
-        "neighbourhoods, other. "
+        "Choose intent using these definitions and examples. outlook asks which "
+        "areas or neighbourhoods had more, fewer, or rising reported incidents "
+        "in a month; examples: \"Which areas had the most reported incidents "
+        "in July?\" and \"Which neighbourhoods saw incidents rise the most in "
+        "December?\" Set month from the request. neighbourhoods asks where to "
+        "stay or explore, usually with a budget or interests; example: \"Which "
+        "neighbourhood is best to stay in for museums under $200?\" nearby asks "
+        "for a hotel near a landmark or hotel, or cheaper hotels nearby; set "
+        "preferences to the landmark name only, without \"near\"; example: "
+        "\"hotel near Pike Place Market, show cheaper ones nearby\" means "
+        "nearby with preferences \"Pike Place Market\". hotels asks for hotel "
+        "prices or the cheapest hotel for dates; example: \"Cheapest Seattle "
+        "hotel from 2026-12-14\". If comparing Booking.com, Agoda, or Trip.com, "
+        "set preferences to \"compare booking sites\". places asks for things "
+        "to visit or attractions; example: \"What attractions should I visit "
+        "in Seattle?\" best_months asks when to visit; example: \"When is the "
+        "best month to visit Seattle?\" other is anything outside Seattle "
+        "incidents, hotels, places, or months, including weather, flights, "
+        "restaurants, other cities, booking or payment, and demographics such "
+        "as race, age, or sex of suspects or victims; example: \"What's the "
+        "weather in Seattle?\" "
         "Use ISO YYYY-MM-DD for check_in. Month is 1-12 or null. "
         "Return null for values that are not stated. "
         "Do not guess missing details. Return no Markdown or extra text."
     )
 
+    parse_message = message
     for attempt in range(2):
+        text = chat(
+            system,
+            parse_message,
+            max_tokens=PARSE_MAX_TOKENS,
+        )
         try:
-            text = chat(system, message)
             parsed = _extract_json(text)
             validated = _validated_request(parsed, today)
             break
-        except RuntimeError as exc:
-            if str(exc).startswith("Missing API key for "):
-                validated = _validated_request(
-                    _fallback_parse_request(message, today),
-                    today,
-                )
-                break
+        except ValueError as exc:
             if attempt == 1:
-                validated = {
-                    "city": None,
-                    "check_in": None,
-                    "nights": None,
-                    "guests": None,
-                    "max_price_per_night": None,
-                    "month": None,
-                    "preferences": None,
-                    "intent": "other",
-                }
-        except (ValueError, json.JSONDecodeError):
-            if attempt == 1:
-                validated = {
-                    "city": None,
-                    "check_in": None,
-                    "nights": None,
-                    "guests": None,
-                    "max_price_per_night": None,
-                    "month": None,
-                    "preferences": None,
-                    "intent": "other",
-                }
+                raise ValueError(
+                    "LLM returned invalid request JSON after one retry"
+                ) from exc
+            parse_message = (
+                f"{message}\n\n"
+                "The previous reply was invalid. Return exactly one valid "
+                "JSON object with the required keys and no Markdown."
+            )
 
-    merged = dict(state)
+    explicit_city = _explicit_city(message)
+    if explicit_city is not None:
+        validated["city"] = explicit_city
+        if explicit_city != "Seattle":
+            validated["intent"] = "other"
+
+    check_in_date, _ = _parse_check_in(message, today)
+    if check_in_date is not None:
+        validated["check_in"] = _validate_check_in(
+            check_in_date.isoformat(),
+            today,
+        )
+
+    followup_month = _month_only_followup(message)
+    if (
+        followup_month is not None
+        and state.get("intent") in {"outlook", "places", "neighbourhoods"}
+    ):
+        validated["intent"] = state["intent"]
+        validated["month"] = followup_month
+
+    if _unsupported_request_reply(message, validated["intent"]):
+        validated["intent"] = "other"
+    elif validated["city"] is None and validated["intent"] != "other":
+        validated["city"] = "Seattle"
+
+    merged = dict(conversation_state)
     for key, value in validated.items():
         if value is not None:
             merged[key] = value
@@ -431,11 +590,26 @@ def parse_request(
         merged["preferences"] = None
 
     if persist:
-        if _policy_decline(message, validated):
+        if validated["intent"] == "other" or _policy_decline(message, validated):
             return dict(state)
         state.clear()
         state.update(merged)
     return dict(merged)
+
+
+def _unsupported_request_reply(
+    message: str,
+    intent: Optional[str] = None,
+) -> Optional[str]:
+    matches = list(UNSUPPORTED_REQUEST_PATTERN.finditer(message))
+    if not matches:
+        return None
+    if intent == "best_months" and all(
+        match.group(0).casefold() in {"temperature", "temperatures"}
+        for match in matches
+    ):
+        return None
+    return UNSUPPORTED_REQUEST_REPLY
 
 
 def _is_demographic_request(message: str) -> bool:
@@ -453,6 +627,13 @@ def _policy_decline(message: str, parsed: Dict[str, Any]) -> Optional[str]:
     if _is_demographic_request(message):
         return ("I can discuss Seattle travel using reported incident data and hotel features, "
                 "but I cannot recommend areas or hotels based on demographic characteristics.")
+
+    unsupported_reply = _unsupported_request_reply(
+        message,
+        parsed.get("intent"),
+    )
+    if unsupported_reply:
+        return unsupported_reply
 
     city = str(parsed.get("city") or "").strip().lower()
     if city not in ("", "seattle", "seattle, washington", "washington"):
@@ -485,11 +666,15 @@ def _format_fact_number(value: Any) -> str:
 
 def _outlook_facts(month: int, ranked_rows: pd.DataFrame) -> tuple:
     monthly = monthly_table(month)
-    selected = ranked_rows.drop_duplicates("neighbourhood").copy()
-    groups = ranked_rows.groupby("neighbourhood")["group"].agg(
-        lambda values: ", ".join(sorted(set(values)))
-    )
-    selected["groups"] = selected["neighbourhood"].map(groups)
+    selected = ranked_rows[[
+        "neighbourhood",
+        "month",
+        "avg_incidents",
+        "city_share_pct",
+        "overall_avg",
+        "seasonal_ratio",
+        "group",
+    ]].copy().rename(columns={"group": "outlook_group"})
 
     city_average = monthly["avg_incidents"].sum()
     city_all_month_average = monthly["overall_avg"].sum()
@@ -503,7 +688,7 @@ def _outlook_facts(month: int, ranked_rows: pd.DataFrame) -> tuple:
             city_average / city_all_month_average
             if city_all_month_average else None
         ),
-        "groups": "CITY",
+        "outlook_group": "CITY",
     }
 
     fact_rows = pd.concat(
@@ -517,7 +702,7 @@ def _outlook_facts(month: int, ranked_rows: pd.DataFrame) -> tuple:
         "city_share_pct",
         "overall_avg",
         "seasonal_ratio",
-        "groups",
+        "outlook_group",
     ]].round({
         "avg_incidents": 2,
         "city_share_pct": 2,
@@ -531,8 +716,8 @@ def _outlook_facts(month: int, ranked_rows: pd.DataFrame) -> tuple:
             f"{_format_fact_number(row.avg_incidents)}, share of city total "
             f"{_format_fact_number(row.city_share_pct)}%, all-month average "
             f"{_format_fact_number(row.overall_avg)}, seasonal ratio "
-            f"{_format_fact_number(row.seasonal_ratio)}; outlook groups "
-            f"{row.groups}"
+            f"{_format_fact_number(row.seasonal_ratio)}; outlook group "
+            f"{row.outlook_group}"
         )
         for row in fact_rows.itertuples(index=False)
     ]
@@ -556,7 +741,7 @@ def _best_month_facts(months: pd.DataFrame) -> tuple:
 
     lines = [
         (
-            f"CITY {row.month_name}: rank {row.rank}, average temperature "
+            f"CITY: {row.month_name} rank {row.rank}, average temperature "
             f"{_format_fact_number(row.avg_temp_f)} F, average monthly "
             f"reported incidents "
             f"{_format_fact_number(row.avg_monthly_incidents)}, temperature "
@@ -574,44 +759,148 @@ def _narrate(
     tables: Dict[str, pd.DataFrame],
     system: Optional[str] = None,
     user_text: Optional[str] = None,
-    validation_rows: Any = None,
+    require_outlook_coverage: bool = False,
 ) -> str:
-    system = system or (
-        "Answer the SafeStay question briefly using only the supplied CSV tables. "
-        "Do not introduce facts or numbers absent from those tables. "
-        "Use the term \"reported incidents\"; never call a place dangerous or safe. "
-        "Do not infer personal safety or visitor risk."
-    )
+    system = system or DEFAULT_SUMMARY_SYSTEM_PROMPT
 
     csv_text = "\n\n".join(
         f"{name}:\n{_dataframe_csv(table)}"
         for name, table in tables.items()
     )
     prompt_text = user_text if user_text is not None else csv_text
-    number_source = user_text if user_text is not None else "\n\n".join(
-        _dataframe_csv(table) for table in tables.values()
-    )
-    row_context = (
-        validation_rows
-        if validation_rows is not None
-        else list(tables.values())
-    )
+    rows_sent = prompt_text
+    debug = os.getenv("SAFESTAY_DEBUG") == "1"
 
     for attempt in range(2):
-        try:
-            answer = chat(system, prompt_text)
-            if check_numbers(
+        if debug:
+            print(
+                f"[SafeStay debug] Summary user message for attempt "
+                f"{attempt + 1}/2:"
+            )
+            print(prompt_text)
+        answer = chat(
+            system,
+            prompt_text,
+            max_tokens=SUMMARY_MAX_TOKENS,
+        )
+
+        numbers_passed = check_numbers(
+            answer,
+            rows_sent,
+            require_numbers=True,
+            require_outlook_coverage=require_outlook_coverage,
+        )
+        refusal = _is_refusal_response(answer)
+        passed = numbers_passed and not refusal
+        diagnostics = None
+        if debug or not passed:
+            diagnostics = number_check_diagnostics(
                 answer,
-                number_source,
-                row_context=row_context,
-            ):
-                return answer
-        except RuntimeError:
-            pass
-        if attempt == 1:
-            break
+                rows_sent,
+                require_numbers=True,
+                require_outlook_coverage=require_outlook_coverage,
+            )
+        if debug:
+            print(
+                f"[SafeStay debug] LLM summary attempt {attempt + 1}/2"
+            )
+            print("[SafeStay debug] Raw LLM summary reply:")
+            print(answer)
+            print(
+                "[SafeStay debug] Extracted numbers: "
+                f"{diagnostics['numbers']}"
+            )
+            print(
+                "[SafeStay debug] check_numbers: "
+                f"{'PASS' if numbers_passed else 'FAIL'}"
+            )
+            print(
+                "[SafeStay debug] Refusal detected: "
+                f"{'yes' if refusal else 'no'}"
+            )
+            if diagnostics["failures"]:
+                print("[SafeStay debug] Number-check failures:")
+                for failure in diagnostics["failures"]:
+                    details = (
+                        f"number {failure['number']}: {failure['reason']}"
+                    )
+                    if failure["reason"] == "found in wrong row":
+                        rows = failure["rows_with_number"] or ["no labelled row"]
+                        details += (
+                            f"; nearest label {failure['nearest_label']!r} "
+                            f"does not contain it; value appears under "
+                            f"{rows!r}"
+                        )
+                    print(f"- {details}")
+            else:
+                print("[SafeStay debug] Number-check failures: none")
+            if diagnostics["warnings"]:
+                print("[SafeStay debug] Strict row-check warnings (non-blocking):")
+                for warning in diagnostics["warnings"]:
+                    print(
+                        f"- number {warning['number']}: "
+                        f"{warning['nearest_label']} row mismatch; "
+                        f"value appears under {warning['rows_with_number']}"
+                    )
+            if diagnostics["coverage_failures"]:
+                print("[SafeStay debug] Outlook coverage failures:")
+                for failure in diagnostics["coverage_failures"]:
+                    print(f"- {failure['group']}: missing {failure['name']}")
+        if passed:
+            return answer
+
+        if attempt == 0:
+            failing_numbers = list(dict.fromkeys(
+                failure["number"]
+                for failure in diagnostics["failures"]
+                if failure["reason"] == "not found in rows"
+            ))
+            retry_parts = []
+            if failing_numbers:
+                retry_parts.append(
+                    f"Failing numbers: [{', '.join(failing_numbers)}]"
+                )
+            if diagnostics["truncated"]:
+                retry_parts.append(
+                    "The previous summary was truncated. Complete the "
+                    "sentence, close any open parentheses, and end with "
+                    "terminal punctuation."
+                )
+            if diagnostics["coverage_failures"]:
+                missing_names = [
+                    failure["name"]
+                    for failure in diagnostics["coverage_failures"]
+                ]
+                retry_parts.append(
+                    "Missing outlook names: " + ", ".join(missing_names)
+                )
+            if refusal:
+                retry_parts.append(
+                    "The previous reply was a refusal. Provide the requested "
+                    "summary using the supplied data."
+                )
+            if not retry_parts:
+                retry_parts.append(
+                    "The previous reply did not pass the summary checks. "
+                    "Rewrite it as a complete, data-grounded summary."
+                )
+            retry_feedback = "\n".join(retry_parts)
+            prompt_text = (
+                f"{prompt_text.rstrip()}\n\n{retry_feedback}\n"
+                "Rewrite using only numbers that appear in the data, "
+                "do not mention any year, and do not add new numbers."
+            )
 
     return ""
+
+
+def _is_refusal_response(answer: str) -> bool:
+    text = str(answer).replace("\u2019", "'")
+    return bool(re.search(
+        r"\b(?:i'm\s+sorry|can(?:not|'t)\s+fulfill|cannot\s+comply)\b",
+        text,
+        re.IGNORECASE,
+    ))
 
 
 def _followup(parsed: Dict[str, Any]) -> Optional[str]:
@@ -686,6 +975,64 @@ def _hotel_source_details(result: Dict[str, Any], mode: str) -> tuple:
     return source_kind, latest, price_age
 
 
+def _retrieved_age_hours(hotel: Dict[str, Any], now: datetime) -> Optional[float]:
+    age_seconds = hotel.get("cache_age_seconds")
+    numeric_age = pd.to_numeric(age_seconds, errors="coerce")
+    if pd.notna(numeric_age):
+        return round(max(0.0, float(numeric_age)) / 3600, 1)
+
+    retrieved_at = hotel.get("retrieved_at")
+    if not retrieved_at:
+        return None
+    retrieved = pd.to_datetime(retrieved_at, utc=True, errors="coerce")
+    if pd.isna(retrieved):
+        return None
+    return round(max(0.0, (now - retrieved).total_seconds()) / 3600, 1)
+
+
+def _hotel_summary_table(hotels: Any, budget: float) -> pd.DataFrame:
+    columns = [
+        "name",
+        "neighbourhood",
+        "price_per_night",
+        "total",
+        "cheapest_site",
+        "retrieved_age_hours",
+        "source_kind",
+    ]
+    table = pd.DataFrame(hotels)
+    if table.empty:
+        return pd.DataFrame(columns=columns)
+
+    prices = pd.to_numeric(table["price_per_night"], errors="coerce")
+    retrieved = (
+        table["retrieved_at"].notna()
+        & table["retrieved_at"].astype(str).str.strip().ne("")
+    )
+    table = table.loc[prices.notna() & prices.le(budget) & retrieved].copy()
+    table["price_per_night"] = prices.loc[table.index]
+    table = table.sort_values(["price_per_night", "name"]).head(5).copy()
+
+    now = datetime.now(timezone.utc)
+    table["retrieved_age_hours"] = table.apply(
+        lambda hotel: _retrieved_age_hours(hotel.to_dict(), now),
+        axis=1,
+    )
+    table["source_kind"] = table.apply(
+        lambda hotel: (
+            "live"
+            if str(hotel.get("price_status", "")).casefold() == "live"
+            or (
+                pd.notna(hotel.get("live"))
+                and bool(hotel.get("live"))
+            )
+            else "cached"
+        ),
+        axis=1,
+    )
+    return table[columns].reset_index(drop=True)
+
+
 def process_request(
     message: str,
     state: Optional[Dict[str, Any]] = None,
@@ -709,7 +1056,6 @@ def process_request(
     started = time.monotonic()
     narration_system = None
     narration_text = None
-    narration_validation_rows = None
 
     decline = _policy_decline(message, parsed)
     if decline:
@@ -733,24 +1079,25 @@ def process_request(
         if intent == "outlook":
             table = outlook(parsed["month"])
             tables["outlook"] = table
-            narration_text, narration_validation_rows = _outlook_facts(
+            narration_text, _ = _outlook_facts(
                 parsed["month"],
                 table,
             )
-            narration_system = LABELLED_FACTS_SYSTEM_PROMPT
+            narration_system = OUTLOOK_SYSTEM_PROMPT
             result["sources"] = ["Seattle police incident data, 2022-2024"]
 
         elif intent == "best_months":
             table = best_months()
             tables["best_months"] = table
-            narration_text, narration_validation_rows = _best_month_facts(table)
-            narration_system = LABELLED_FACTS_SYSTEM_PROMPT
+            narration_text, _ = _best_month_facts(table)
+            narration_system = BEST_MONTHS_SYSTEM_PROMPT
             result["sources"] = [
                 "city_temperature.csv",
                 "Seattle incident aggregate in neighbourhood_month.parquet",
             ]
 
         elif intent == "hotels":
+            narration_system = HOTELS_SYSTEM_PROMPT
             month = parsed.get("month")
             exclusions = None
             preferences = _preferences_text(parsed.get("preferences")).lower()
@@ -768,26 +1115,40 @@ def process_request(
                 exclude_neighbourhoods=exclusions,
                 mode="auto",
             )
-            hotels = hotel_result["hotels"]
-            table = pd.DataFrame(hotels)
-            if not table.empty:
-                prices = pd.to_numeric(
-                    table["price_per_night"],
-                    errors="coerce",
-                )
-                retrieved = (
-                    table["retrieved_at"].notna()
-                    & table["retrieved_at"].astype(str).str.strip().ne("")
-                )
-                table = table.loc[prices.notna() & retrieved].copy()
-                table["price_per_night"] = prices.loc[table.index]
-                table = table.reindex(columns=[
-                    "hotel_key", "name", "neighbourhood", "check_in", "check_out",
-                    "nights", "guests", "price_per_night", "total", "currency",
-                    "cheapest_site", "source", "price_status", "live",
-                    "retrieved_at", "cache_age_seconds", "provider_timestamp",
-                ]).copy()
-            tables["hotels"] = table
+            hotel_table = pd.DataFrame([
+                hotel
+                for hotel in hotel_result["hotels"]
+                if hotel.get("price_per_night") is not None
+            ])
+            for column in (
+                "hotel_key",
+                "retrieved_at",
+                "provider_timestamp",
+                "live",
+                "cache_age_seconds",
+            ):
+                if column not in hotel_table.columns:
+                    hotel_table[column] = pd.Series(dtype="object")
+            llm_hotel_table = _hotel_summary_table(
+                hotel_result["hotels"],
+                parsed["max_price_per_night"],
+            )
+            tables["hotels"] = hotel_table
+            ages = pd.to_numeric(
+                llm_hotel_table["retrieved_age_hours"],
+                errors="coerce",
+            ).dropna()
+            retrieval_age_note = (
+                f"Prices retrieved about {ages.max():.1f} hours ago."
+                if not ages.empty
+                else "Price retrieval age is unavailable."
+            )
+            narration_text = (
+                f"{retrieval_age_note}\n"
+                f"Stay length: {parsed['nights']} nights.\n\n"
+                "Hotel options:\n"
+                f"{_dataframe_csv(llm_hotel_table.drop(columns=['retrieved_age_hours']))}"
+            )
             source_kind, retrieved_at, price_age = _hotel_source_details(hotel_result, "cached")
             result["source_kind"] = source_kind
             result["retrieved_at"] = retrieved_at
@@ -795,6 +1156,7 @@ def process_request(
             result["sources"] = ["Task 4 hotel API/cache results", "Seattle neighbourhood boundaries"]
 
         elif intent == "nearby":
+            narration_system = NEARBY_SYSTEM_PROMPT
             hotel_result = search_hotels(
                 parsed["check_in"],
                 parsed["nights"],
@@ -861,9 +1223,13 @@ def process_request(
                 "cheapest_nearby_hotel",
                 "cheapest_nearby_price",
                 "hotel_price_retrieved_at",
+                "hotel_check_in",
+                "hotel_check_out",
                 "month",
             ]].rename(columns={
                 "avg_incidents": "reported_incidents_avg_for_month",
+                "hotel_check_in": "snapshot_check_in",
+                "hotel_check_out": "snapshot_check_out",
             })
             tables["neighbourhoods"] = neighbourhoods[[
                 "neighbourhood",
@@ -875,9 +1241,13 @@ def process_request(
                 "hotel_prices_latest_retrieval",
                 "hotel_price_max_age_seconds",
                 "hotel_price_status",
+                "hotel_check_in",
+                "hotel_check_out",
                 "month",
             ]].rename(columns={
                 "avg_incidents": "reported_incidents_avg_for_month",
+                "hotel_check_in": "snapshot_check_in",
+                "hotel_check_out": "snapshot_check_out",
             })
             narration_system = PLACES_SYSTEM_PROMPT
             result["sources"] = [
@@ -887,6 +1257,7 @@ def process_request(
             ]
 
         elif intent == "neighbourhoods":
+            narration_system = NEIGHBOURHOODS_SYSTEM_PROMPT
             table = best_neighbourhoods(
                 parsed["month"],
                 parsed["max_price_per_night"],
@@ -906,7 +1277,7 @@ def process_request(
             tables,
             system=narration_system,
             user_text=narration_text,
-            validation_rows=narration_validation_rows,
+            require_outlook_coverage=intent == "outlook",
         )
         result["tables"] = {
             name: table.to_csv(index=False)
