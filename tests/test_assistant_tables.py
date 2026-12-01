@@ -34,6 +34,36 @@ def _parsed(intent, **overrides):
 
 
 class AssistantTableTests(unittest.TestCase):
+    def test_declines_are_marked_for_the_ui(self):
+        with patch(
+            "src.t5_assistant.parse_request",
+            return_value=_parsed("hotels", city="Miami"),
+        ):
+            result = process_request(
+                "What's the safest hotel in Miami?",
+                today=date(2026, 11, 30),
+            )
+
+        self.assertTrue(result["declined"])
+        self.assertFalse(result["tables"])
+
+    def test_hotel_service_notices_are_exposed_for_the_ui(self):
+        notices = ["Xotelo unavailable. Using matching cached prices."]
+        with (
+            patch("src.t5_assistant.parse_request", return_value=_parsed("hotels")),
+            patch(
+                "src.t5_assistant.search_hotels",
+                return_value={"hotels": [], "notices": notices},
+            ),
+            patch("src.t5_assistant._narrate", return_value="Hotel summary"),
+        ):
+            result = process_request(
+                "Find Seattle hotels for two nights under $105.",
+                today=date(2026, 11, 30),
+            )
+
+        self.assertEqual(result["notices"], notices)
+
     def test_hotels_are_budget_filtered_capped_and_projected(self):
         hotels = []
         for index in range(7):

@@ -1050,6 +1050,8 @@ def process_request(
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
         "source_kind": "cached",
         "price_age": None,
+        "notices": [],
+        "declined": False,
         "api_calls": 0,
         "seconds": 0.0,
     }
@@ -1060,6 +1062,7 @@ def process_request(
     decline = _policy_decline(message, parsed)
     if decline:
         result["answer"] = decline
+        result["declined"] = True
         result["seconds"] = round(time.monotonic() - started, 3)
         return result
 
@@ -1153,6 +1156,7 @@ def process_request(
             result["source_kind"] = source_kind
             result["retrieved_at"] = retrieved_at
             result["price_age"] = price_age
+            result["notices"] = hotel_result.get("notices", [])
             result["sources"] = ["Task 4 hotel API/cache results", "Seattle neighbourhood boundaries"]
 
         elif intent == "nearby":
@@ -1206,6 +1210,7 @@ def process_request(
             result["source_kind"] = source_kind
             result["retrieved_at"] = retrieved_at
             result["price_age"] = price_age
+            result["notices"] = hotel_result.get("notices", [])
             result["sources"] = ["Task 4 hotel API/cache results", "Haversine distance calculation"]
 
         elif intent == "places":
