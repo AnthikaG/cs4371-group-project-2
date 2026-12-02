@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.common.parquet import read_parquet
+
 TEMP_FILE = "data/city_temperature.csv"
 T1_TABLE = "outputs/neighbourhood_month.parquet"
 OUT = Path("outputs/t6_best_months.csv")
@@ -37,7 +39,7 @@ def best_months():
     temp = t.groupby("Month")["AvgTemperature"].mean().rename("avg_temp_f")
 
     # Incidents: city total per year-month, then averaged over 2022-2024.
-    nm = pd.read_parquet(T1_TABLE)
+    nm = read_parquet(T1_TABLE)
     city = nm.groupby(["year", "month"])["total"].sum().reset_index()
     inc = city.groupby("month")["total"].mean().rename("avg_monthly_incidents")
 

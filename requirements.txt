@@ -3,3 +3,5 @@ pandas<3
 pyarrow
 requests
 python-dotenv
+scipy
+streamlit>=1.49

@@ -1,0 +1,57 @@
+{
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "retrieved_at": "2026-11-29T19:43:42.593871+00:00",
+  "request": {
+    "model": "openai/gpt-oss-120b",
+    "temperature": 0,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Follow the user's instructions."
+      },
+      {
+        "role": "user",
+        "content": "Reply with only the word SUCCESS."
+      }
+    ]
+  },
+  "response": {
+    "id": "chatcmpl-00264b37-6a59-44f2-91e3-855440a17469",
+    "object": "chat.completion",
+    "created": 1795981422,
+    "model": "openai/gpt-oss-120b",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "SUCCESS",
+          "reasoning": "The user says: \"Reply with only the word SUCCESS.\" So we must output exactly \"SUCCESS\". No extra punctuation, no extra whitespace? Probably just the word SUCCESS. Ensure no extra characters."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "queue_time": 0.167678475,
+      "prompt_tokens": 86,
+      "prompt_time": 0.003671754,
+      "completion_tokens": 50,
+      "completion_time": 0.104731393,
+      "total_tokens": 136,
+      "total_time": 0.108403147,
+      "completion_tokens_details": {
+        "reasoning_tokens": 40
+      }
+    },
+    "usage_breakdown": null,
+    "system_fingerprint": "fp_4a7bb72c24",
+    "x_groq": {
+      "id": "req_01m8mdbbp5e7bb9ehaayat1b3x",
+      "seed": 1183963216
+    },
+    "service_tier": "on_demand"
+  },
+  "answer": "SUCCESS"
+}

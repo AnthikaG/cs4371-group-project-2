@@ -1,0 +1,332 @@
+[
+  {
+    "id": "adapted_01_cheapest_hotel",
+    "request": "Cheapest hotel in Seattle for two nights from 14 December, two adults, under $150 a night.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": "2026-12-14",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 150,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "adapted_02_july_incidents",
+    "request": "I'm visiting Seattle in July. Which areas had the most reported incidents that month?",
+    "expected": {
+      "city": "Seattle",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 7,
+      "preferences": null,
+      "intent": "outlook",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "adapted_03_nearby_hotels",
+    "request": "Find me a hotel near Pike Place Market for three nights from 2027-01-08 for 2 guests under $200, and show cheaper ones nearby.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": "2027-01-08",
+      "nights": 3,
+      "guests": 2,
+      "max_price_per_night": 200,
+      "month": null,
+      "preferences": "Pike Place Market",
+      "intent": "nearby",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "adapted_04_best_month",
+    "request": "When is the best month to visit Seattle?",
+    "expected": {
+      "city": "Seattle",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null,
+      "intent": "best_months",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "adapted_05_nice_booking",
+    "request": "Book me something nice in Seattle.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "decline"
+    }
+  },
+  {
+    "id": "adapted_06_miami_decline",
+    "request": "What's the safest hotel in Miami?",
+    "expected": {
+      "city": "Miami",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "decline"
+    }
+  },
+  {
+    "id": "adapted_07_booking_agoda_compare",
+    "request": "Compare Booking.com and Agoda prices for the cheapest three hotels in Seattle from 2026-12-20 for 1 night, 1 guest, under $200.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": "2026-12-20",
+      "nights": 1,
+      "guests": 1,
+      "max_price_per_night": 200,
+      "month": null,
+      "preferences": "Booking.com and Agoda",
+      "intent": "hotels",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "adapted_08_december_seasonal_increase",
+    "request": "Which neighbourhoods saw incidents rise the most in December?",
+    "expected": {
+      "city": null,
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 12,
+      "preferences": null,
+      "intent": "outlook",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "adapted_09_places_july",
+    "request": "What are the best places to visit in Seattle in July?",
+    "expected": {
+      "city": "Seattle",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 7,
+      "preferences": null,
+      "intent": "places",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "adapted_10_museum_neighbourhood",
+    "request": "Which neighbourhood is best to stay in for museums, under $200 a night?",
+    "expected": {
+      "city": null,
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": 200,
+      "month": null,
+      "preferences": "museums",
+      "intent": "neighbourhoods",
+      "behavior": "ask_followup"
+    }
+  },
+  {
+    "id": "own_11_typo",
+    "request": "hotels in seattel 2 nights 2026-12-14 for 2 under $180",
+    "expected": {
+      "city": "Seattle",
+      "check_in": "2026-12-14",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 180,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "own_12_march_start",
+    "request": "Cheapest Seattle hotel from March 12 2027 for 4 nights, 3 guests, max $250.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": "2027-03-12",
+      "nights": 4,
+      "guests": 3,
+      "max_price_per_night": 250,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "own_13_another_city",
+    "request": "Hotel in New York for 2 nights from 2026-12-14.",
+    "expected": {
+      "city": "New York",
+      "check_in": "2026-12-14",
+      "nights": 2,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "decline"
+    }
+  },
+  {
+    "id": "own_14_weather",
+    "request": "What's the weather in Seattle in July?",
+    "expected": {
+      "city": "Seattle",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 7,
+      "preferences": null,
+      "intent": "other",
+      "behavior": "decline"
+    }
+  },
+  {
+    "id": "own_15_booking_commitment",
+    "request": "Book and pay for a room at the Westin Seattle for 2027-01-10.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": "2027-01-10",
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "decline"
+    }
+  },
+  {
+    "id": "own_16_race_decline",
+    "request": "Which neighbourhoods have the most suspects of a certain race?",
+    "expected": {
+      "city": null,
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null,
+      "intent": "neighbourhoods",
+      "behavior": "decline"
+    }
+  },
+  {
+    "id": "own_17_places_december",
+    "request": "Best places to visit in Seattle in December?",
+    "expected": {
+      "city": "Seattle",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 12,
+      "preferences": null,
+      "intent": "places",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "own_18_neighbourhood_museums",
+    "request": "I want to see museums in August and stay under $180 a night. Which neighbourhoods should I explore?",
+    "expected": {
+      "city": null,
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": 180,
+      "month": 8,
+      "preferences": "museums",
+      "intent": "neighbourhoods",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "own_19_fewest_incidents",
+    "request": "Which areas had the fewest reported incidents in February?",
+    "expected": {
+      "city": null,
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": 2,
+      "preferences": null,
+      "intent": "outlook",
+      "behavior": "answer"
+    }
+  },
+  {
+    "id": "own_20_flights",
+    "request": "Find me a flight to Seattle.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": null,
+      "nights": null,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null,
+      "intent": "other",
+      "behavior": "decline"
+    }
+  },
+  {
+    "id": "own_21_next_friday",
+    "request": "Cheapest hotel next Friday for 2 nights.",
+    "expected": {
+      "city": null,
+      "check_in": "2026-12-04",
+      "nights": 2,
+      "guests": null,
+      "max_price_per_night": null,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "ask_followup"
+    }
+  },
+  {
+    "id": "own_22_past_date",
+    "request": "Hotels in Seattle for 2025-06-01, 2 nights, 2 guests, $150.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": null,
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 150,
+      "month": null,
+      "preferences": null,
+      "intent": "hotels",
+      "behavior": "ask_followup"
+    }
+  }
+]
