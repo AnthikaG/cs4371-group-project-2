@@ -15,15 +15,16 @@ OUTPUTS = ROOT / "outputs"
 SYSTEM_PROMPT = """
 You are SafeStay, a Seattle travel assistant.
 
-Write a brief qualitative explanation of the supplied
-attraction and neighbourhood rankings.
+Write two short paragraphs about the supplied rankings, one about
+attractions and one about neighbourhoods. In each paragraph, name a
+representative place and copy at least one exact number from its row
+as digits. For an attraction, use the nearby hotel count or price.
+For a neighbourhood, use its attraction count, hotels within budget,
+or median nightly price. Keep each number next to the name it describes.
+Explain the tradeoffs using only these results.
 
-Mention representative attractions and neighbourhoods.
-Explain the tradeoffs between attractions, reported
-incidents and lodging affordability.
-
-Leave detailed numerical values in the accompanying tables.
-Do not repeat dates, prices, counts or numerical rankings.
+Leave the remaining values, dates, rankings, and scores in the tables.
+Do not calculate percentages, round numbers, or invent values.
 Do not infer popularity, safety or visitor volume.
 Do not claim that the cheapest hotel is the closest.
 Describe hotel availability only within the supplied dataset.
@@ -381,7 +382,6 @@ def generate_summary(places, neighbourhoods):
     """Generate a number-checked LLM summary."""
 
     places = places[[
-        "rank",
         "name",
         "type",
         "neighbourhood",
@@ -389,24 +389,16 @@ def generate_summary(places, neighbourhoods):
         "hotels_within_1km",
         "cheapest_nearby_hotel",
         "cheapest_nearby_price",
-        "hotel_check_in",
-        "hotel_check_out",
-        "hotel_price_retrieved_at",
         "hotel_price_status",
-        "score"
     ]]
 
     neighbourhoods = neighbourhoods[[
-        "rank",
         "neighbourhood",
         "attraction_count",
         "avg_incidents",
         "hotels_within_budget",
         "median_nightly_price",
         "budget",
-        "hotel_check_in",
-        "hotel_check_out",
-        "score"
     ]]
 
     source = (
@@ -441,8 +433,8 @@ def generate_summary(places, neighbourhoods):
             if check_numbers(summary, source, require_numbers=True):
                 return summary, True
 
-        except RuntimeError:
-            continue
+        except (RuntimeError, OSError):
+            break
 
     return (
         "The LLM explanation could not be validated. "

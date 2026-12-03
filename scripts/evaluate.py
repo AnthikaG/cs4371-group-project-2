@@ -1,21 +1,24 @@
-"""Evaluate SafeStay request parsing and routing against the labelled fixture."""
+"""Evaluate complete SafeStay replies against the labelled fixture."""
 
+import argparse
 import csv
 import json
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+from statistics import median
 
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.t5_assistant import _followup, _policy_decline, parse_request
+from src.t4_hotels import DEFAULT_HOTELS
+from src.t5_assistant import process_request
 
 
-TODAY = date(2026, 11, 30)
+FIXTURE_DATE = date(2026, 11, 30)
 FIELDS = (
     "city",
     "check_in",
@@ -25,15 +28,8 @@ FIELDS = (
     "month",
     "preferences",
     "intent",
+    "actions",
 )
-
-
-def _actual_behavior(message, parsed):
-    if _policy_decline(message, parsed):
-        return "decline"
-    if _followup(parsed):
-        return "ask_followup"
-    return "answer"
 
 
 def _failure_analysis(expected, actual, expected_behavior, actual_behavior):
@@ -91,171 +87,129 @@ def _normalized_fields_match(
     return True
 
 
-def _transcript_summary_counts(path):
-    try:
-        content = path.read_text(encoding="utf-8")
-    except OSError:
-        return None
+def _case_for_date(item, today):
+    message = item["request"]
+    expected = dict(item["expected"])
+    original_date = expected.get("check_in")
+    if original_date is None:
+        return message, expected
 
-    completed_turns = [
-        turn
-        for turn in re.split(r"(?m)^### Turn \d+\s*$", content)[1:]
-        if re.search(r"(?m)^- Tables used:", turn)
-    ]
-    passed = sum(
-        "(No validated summary; tables only.)" not in turn
-        for turn in completed_turns
-    )
-    return passed, len(completed_turns)
+    check_in = date.fromisoformat(original_date)
+    if re.search(r"\bnext friday\b", message, re.IGNORECASE):
+        distance = (4 - today.weekday()) % 7 or 7
+        expected["check_in"] = (today + timedelta(days=distance)).isoformat()
+    elif not today < check_in <= today + timedelta(days=335):
+        replacement = (today + (check_in - FIXTURE_DATE)).isoformat()
+        phrase = item.get("check_in_text", original_date)
+        if phrase not in message:
+            raise ValueError(f"{item['id']} has no matching check-in text to rebase")
+        message = message.replace(phrase, replacement, 1)
+        expected["check_in"] = replacement
+    return message, expected
+
+
+def _evaluate_case(item, today, hotel_limit):
+    message, expected = _case_for_date(item, today)
+    reply = process_request(message, state={}, today=today, hotel_limit=hotel_limit)
+    parsed = reply["parsed"]
+    actual = {field: parsed.get(field) for field in FIELDS}
+    behavior = reply["behavior"]
+    error = reply["error"]
+    field_match = bool(parsed) and all(expected.get(field) == actual.get(field) for field in FIELDS)
+    behavior_match = expected["behavior"] == behavior
+    normalized = _normalized_fields_match(message, expected, actual, expected["behavior"], behavior)
+    notes = []
+    if error:
+        notes.append(error)
+    differences = _failure_analysis(expected, actual, expected["behavior"], behavior)
+    if differences and parsed:
+        notes.append(differences)
+    if reply["number_check"] == "fail":
+        notes.append("The written summary failed numerical validation; tables were retained.")
+
+    return {
+        "id": item["id"],
+        "request": message,
+        "expected_behavior": expected["behavior"],
+        "actual_behavior": behavior,
+        "expected_fields": json.dumps(
+            {field: expected.get(field) for field in FIELDS}, ensure_ascii=False, sort_keys=True
+        ),
+        "actual_fields": json.dumps(actual, ensure_ascii=False, sort_keys=True),
+        "field_match": field_match,
+        "behavior_match": behavior_match,
+        "pass": field_match and behavior_match and not error,
+        "normalized_field_match": normalized,
+        "normalized_pass": normalized and not error,
+        "number_check": reply["number_check"],
+        "seconds": reply["seconds"],
+        "api_calls": reply["api_calls"],
+        "api_calls_by_provider": json.dumps(reply["api_calls_by_provider"], sort_keys=True),
+        "failure_analysis": " ".join(notes),
+    }
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hotel-limit", type=int, choices=range(1, 101), default=DEFAULT_HOTELS,
+                        metavar="1-100", help="Hotel sample size used for each search")
+    args = parser.parse_args()
+    today = date.today()
     fixture_path = ROOT / "tests" / "test_requests.json"
-    requests = json.loads(fixture_path.read_text(encoding="utf-8"))
+    cases = json.loads(fixture_path.read_text(encoding="utf-8"))
     output_path = ROOT / "outputs" / "t7_evaluation.csv"
     analysis_path = ROOT / "outputs" / "t7_failure_analysis.md"
-    transcript_path = ROOT / "outputs" / "t5_transcripts.md"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     rows = []
-    failures = []
-    for item in requests:
-        expected = item["expected"]
-        parsed = parse_request(
-            item["request"],
-            state={},
-            today=TODAY,
-            persist=False,
-        )
-        actual = {field: parsed.get(field) for field in FIELDS}
-        actual_behavior = _actual_behavior(item["request"], actual)
-        field_matches = all(
-            expected.get(field) == actual.get(field)
-            for field in FIELDS
-        )
-        behavior_matches = expected["behavior"] == actual_behavior
-        passed = field_matches and behavior_matches
-        normalized_field_match = _normalized_fields_match(
-            item["request"],
-            expected,
-            actual,
-            expected["behavior"],
-            actual_behavior,
-        )
-        normalized_pass = normalized_field_match and behavior_matches
-        analysis = _failure_analysis(
-            expected,
-            actual,
-            expected["behavior"],
-            actual_behavior,
-        )
-        row = {
-            "id": item["id"],
-            "request": item["request"],
-            "expected_behavior": expected["behavior"],
-            "actual_behavior": actual_behavior,
-            "expected_fields": json.dumps(
-                {field: expected.get(field) for field in FIELDS},
-                ensure_ascii=False,
-                sort_keys=True,
-            ),
-            "actual_fields": json.dumps(
-                actual,
-                ensure_ascii=False,
-                sort_keys=True,
-            ),
-            "field_match": field_matches,
-            "behavior_match": behavior_matches,
-            "pass": passed,
-            "normalized_field_match": normalized_field_match,
-            "normalized_pass": normalized_pass,
-            "failure_analysis": analysis,
-        }
+    for item in cases:
+        row = _evaluate_case(item, today, args.hotel_limit)
         rows.append(row)
-        if not passed:
-            failures.append(row)
+        print(
+            f"{row['id']}: {row['actual_behavior']}, number check {row['number_check']}, "
+            f"{row['seconds']:.3f}s, {row['api_calls']} API attempts",
+            flush=True,
+        )
 
     with output_path.open("w", newline="", encoding="utf-8") as output:
         writer = csv.DictWriter(output, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
 
+    number_checks = [row["number_check"] for row in rows if row["number_check"] in {"pass", "fail"}]
+    followups = [row for row in rows if row["expected_behavior"] == "ask_followup"]
+    declines = [row for row in rows if row["expected_behavior"] == "decline"]
     report = [
         "# SafeStay request evaluation failure analysis",
         "",
-        f"Evaluation date: {TODAY.isoformat()}",
-        (
-            "Before: 11/22 strict; the parser had no intent definitions, and "
-            "2 of 6 summaries passed the number check."
-        ),
-        (
-            f"After: strict {len(rows) - len(failures)}/{len(rows)}; "
-            f"normalized {sum(row['normalized_pass'] for row in rows)}/{len(rows)}."
-        ),
+        f"Evaluation date: {today.isoformat()}",
+        f"Hotel sample: up to {args.hotel_limit} hotels. Provider caches enabled.",
+        "",
+        "| Measurement | Result |",
+        "| --- | --- |",
+        f"| Exact parsed field matches | {sum(row['field_match'] for row in rows)}/{len(rows)} |",
+        f"| Exact fields and expected behavior | {sum(row['pass'] for row in rows)}/{len(rows)} |",
+        f"| Normalized fields and expected behavior | {sum(row['normalized_pass'] for row in rows)}/{len(rows)} |",
+        f"| Follow-ups | {sum(row['behavior_match'] for row in followups)}/{len(followups)} |",
+        f"| Declines | {sum(row['behavior_match'] for row in declines)}/{len(declines)} |",
+        f"| Completed summary number checks passed | {number_checks.count('pass')}/{len(number_checks)} |",
+        f"| Median response time | {median(row['seconds'] for row in rows):.3f} s |",
+        f"| Outbound API attempts | {sum(row['api_calls'] for row in rows)} |",
+        "",
+        "Normalization allows an inferred Seattle city for omitted labels, equivalent "
+        "booking-site preference wording, and intent-label differences on correct declines.",
+        "",
+        "## Case findings",
+        "",
     ]
-    transcript_counts = _transcript_summary_counts(transcript_path)
-    if transcript_counts is not None:
-        report.append(
-            f"Transcript number checks: {transcript_counts[0]}/{transcript_counts[1]} passed."
-        )
-    report.extend([
-        "",
-        (
-            "Fixes included intent definitions, a keyword guard for out-of-scope "
-            "requests, Groq token throttling, multi-table number checking, and "
-            "refusal detection."
-        ),
-        (
-            "Normalization accepts the Seattle default for omitted cities, the "
-            "new \"compare booking sites\" preference label, and intent-label "
-            "differences when both outcomes correctly decline."
-        ),
-        "",
-    ])
-    label_issues = [row for row in failures if row["normalized_pass"]]
-    parser_issues = [row for row in failures if not row["normalized_pass"]]
-    if label_issues:
-        report.append(
-            "Label-only differences (original fixture labels retained):"
-        )
-        report.extend(
-            f"- {row['id']}: {row['failure_analysis']}"
-            for row in label_issues
-        )
-        report.append("")
-    if parser_issues:
-        report.append("Real parser or routing failures:")
-        report.extend(
-            f"- {row['id']}: {row['failure_analysis']}"
-            for row in parser_issues
-        )
-        report.append("")
-    else:
-        report.append("No real parser or routing failures remain after normalization.")
-        report.append("")
-    report.extend([
-        "",
-        (
-            "Earlier number-check finding: a globally correct number could pass "
-            "while attached to the wrong neighbourhood label (for example, "
-            "calling one neighbourhood's average the city-wide average); the "
-            "number checker now retains the global check and also checks "
-            "numbers against the named row."
-        ),
-    ])
+    findings = [
+        f"- **{row['id']}**: {row['failure_analysis']}"
+        for row in rows if row["failure_analysis"]
+    ]
+    report.extend(findings or ["All cases matched the labelled behavior and passed applicable checks."])
     analysis_path.write_text("\n".join(report) + "\n", encoding="utf-8")
-
-    print(
-        f"Evaluated {len(rows)} requests: "
-        f"{len(rows) - len(failures)} passed, {len(failures)} failed."
-    )
-    print(f"CSV: {output_path}")
-    print(f"Failure analysis: {analysis_path}")
-    if failures:
-        for row in failures:
-            print(f"FAIL {row['id']}: {row['failure_analysis']}")
-        return 1
-    return 0
+    print(f"Saved {len(rows)} evaluations to {output_path.name} and {analysis_path.name}.")
+    return 0 if all(row["normalized_pass"] for row in rows) else 1
 
 
 if __name__ == "__main__":

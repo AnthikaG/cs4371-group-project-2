@@ -1,6 +1,7 @@
 """Seattle hotel search. Run from the repo root with python -m src.t4_hotels."""
 
 import argparse
+import calendar
 import csv
 import json
 import math
@@ -11,7 +12,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from src.common.geo import find_neighbourhood, haversine_km
-from src.common.hotel_cache import HotelServiceError, get_response
+from src.common.hotel_cache import HotelServiceError, cached_xotelo_stays, get_response
 
 
 XOTELO = "https://data.xotelo.com/api"
@@ -252,6 +253,82 @@ def search_hotels(check_in, nights, guests, max_price, exclude_neighbourhoods=No
         "cheapest_outside_exclusions": outside, "notices": notices,
         "priced_hotels": len(priced), "catalog_hotels": len(hotels),
     }
+
+
+def search_flexible_hotels(
+    month, budget, *, year=None, nights=None, guests=None, per_person=False,
+    strictly_under=False, today=None,
+):
+    """Check saved stays first, then sample a few bookable dates for fresh quotes."""
+    today = today or date.today()
+    if year is None:
+        year = today.year
+        if date(year, month, calendar.monthrange(year, month)[1]) <= today:
+            year += 1
+    last_of_month = date(year, month, calendar.monthrange(year, month)[1])
+    starts = max(date(year, month, 1), today + timedelta(days=1))
+    ends = min(last_of_month, today + timedelta(days=335))
+    result = {
+        "hotels": [], "notices": [], "within_budget": False,
+        "period": date(year, month, 1).strftime("%B %Y"), "bookable": starts <= ends,
+        "sampled_dates": [],
+    }
+    if not result["bookable"]:
+        return result
+
+    price_field = "price_per_person_per_night" if per_person else "price_per_night"
+    quotes = {}
+
+    def collect(check_in, stay_nights, stay_guests, mode, limit):
+        room_budget = budget * stay_guests if per_person else budget
+        search = search_hotels(check_in, stay_nights, stay_guests, room_budget, mode=mode, limit=limit)
+        result["notices"].extend(search["notices"])
+        for hotel in search["hotels"]:
+            if hotel["price_per_night"] is None:
+                continue
+            quote = {
+                **hotel,
+                "price_per_person_per_night": round(hotel["price_per_night"] / stay_guests, 2),
+                "total_per_person": round(hotel["total"] / stay_guests, 2),
+            }
+            quotes[check_in, stay_nights, stay_guests, hotel["hotel_key"]] = quote
+
+    def affordable():
+        return [
+            quote for quote in quotes.values()
+            if quote[price_field] < budget or (not strictly_under and quote[price_field] == budget)
+        ]
+
+    for check_in, stay_nights, stay_guests in cached_xotelo_stays():
+        if (
+            starts <= check_in <= ends
+            and (nights is None or nights == stay_nights)
+            and (guests is None or guests == stay_guests)
+        ):
+            collect(check_in, stay_nights, stay_guests, "cached", DEFAULT_HOTELS)
+
+    matches = affordable()
+    if not matches:
+        days = [starts + timedelta(days=offset) for offset in range((ends - starts).days + 1)]
+        midweek = [day for day in days if day.weekday() < 4] or days
+        sample = sorted({midweek[0], midweek[len(midweek) // 2], midweek[-1]})
+        stay_nights = nights if nights is not None else 1
+        stay_guests = guests if guests is not None else (2 if per_person else 1)
+        for check_in in sample:
+            result["sampled_dates"].append(check_in.isoformat())
+            collect(check_in, stay_nights, stay_guests, "auto", 3)
+            matches = affordable()
+            if matches:
+                break
+
+    ordered = sorted(
+        matches or quotes.values(),
+        key=lambda quote: (quote[price_field], quote["check_in"], quote["name"].casefold()),
+    )
+    result["hotels"] = ordered[:5 if matches else 1]
+    result["within_budget"] = bool(matches)
+    result["notices"] = list(dict.fromkeys(result["notices"]))
+    return result
 
 
 def nearby(hotel, km=2, *, hotels=None):

@@ -1,11 +1,11 @@
 neighbourhood,avg_incidents,avg_persons,avg_property,avg_other,overall_avg,city_share_pct,seasonal_ratio,month,group
-CAPITOL HILL,370.33,38.33,254.0,78.0,384.44,6.37,0.96,December,Most reported incidents
+CAPITOL HILL,370.33,38.33,254.0,78.0,384.47,6.37,0.96,December,Most reported incidents
 QUEEN ANNE,352.0,25.67,289.33,37.0,335.86,6.05,1.05,December,Most reported incidents
-DOWNTOWN COMMERCIAL,310.0,43.33,169.67,97.0,355.28,5.33,0.87,December,Most reported incidents
+DOWNTOWN COMMERCIAL,310.0,43.33,169.67,97.0,355.31,5.33,0.87,December,Most reported incidents
 NORTHGATE,300.33,28.67,229.67,42.0,312.14,5.17,0.96,December,Most reported incidents
-SLU/CASCADE,264.67,30.67,188.33,45.67,272.31,4.55,0.97,December,Most reported incidents
-ROXHILL/WESTWOOD/ARBOR HEIGHTS,129.33,9.33,104.33,15.67,103.94,2.22,1.24,December,Largest seasonal increase
-SOUTH BEACON HILL,25.0,3.0,16.67,5.33,20.94,0.43,1.19,December,Largest seasonal increase
+SLU/CASCADE,264.67,30.67,188.33,45.67,272.33,4.55,0.97,December,Most reported incidents
+ROXHILL/WESTWOOD/ARBOR HEIGHTS,129.0,9.33,104.0,15.67,102.94,2.22,1.25,December,Largest seasonal increase
+SOUTH BEACON HILL,25.0,3.0,16.67,5.33,20.89,0.43,1.2,December,Largest seasonal increase
 MADISON PARK,23.67,1.33,19.67,2.67,20.81,0.41,1.14,December,Largest seasonal increase
 MONTLAKE/PORTAGE BAY,46.0,0.33,37.33,8.33,40.78,0.79,1.13,December,Largest seasonal increase
 FREMONT,127.0,5.0,108.67,13.33,113.78,2.18,1.12,December,Largest seasonal increase

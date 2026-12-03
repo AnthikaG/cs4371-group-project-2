@@ -45,7 +45,7 @@ def test_hotel_search_missing_budget():
     answer = result["answer"].lower()
     assert "budget" in answer or "price" in answer, answer
     assert not result["tables"], result["tables"]
-    assert result["api_calls"] == 0, result["api_calls"]
+    assert {"xotelo", "serpapi"}.isdisjoint(result["api_calls_by_provider"])
 
 
 def test_other_city_is_declined_without_state_changes():

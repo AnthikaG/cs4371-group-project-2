@@ -2,6 +2,7 @@
 
 import json
 from datetime import date, timedelta
+from inspect import signature
 from io import StringIO
 from pathlib import Path
 from typing import Any, Dict
@@ -24,13 +25,12 @@ ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 
 from src.t5_assistant import process_request
-from src.t4_hotels import search_hotels
+from src.t4_hotels import DEFAULT_HOTELS, search_hotels
 from src.t8_places import attractions, best_neighbourhoods, generate_summary
 
 
 BOUNDARY_FILE = ROOT / "data" / "seattle_mcpp_boundaries.geojson"
-INCIDENTS_FILE = ROOT / "outputs" / "neighbourhood_month.parquet"
-ATTRACTIONS_FILE = ROOT / "outputs" / "t8_attractions_base.csv"
+DEMO_HOTEL_LIMIT = 12
 MONTHS = (
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
@@ -61,22 +61,22 @@ def _load_geojson(path: str, version: str) -> Dict[str, Any]:
         return json.load(source)
 
 
-@st.cache_data(show_spinner=False, ttl=300)
 def _load_map_recommendations(
     month: int,
     budget: float,
     check_in: str,
     nights: int,
     guests: int,
-    source_version: str,
+    hotel_limit: int,
+    mode: str,
 ) -> tuple:
-    del source_version
     hotel_result = search_hotels(
         check_in,
         nights,
         guests,
         budget,
-        mode="cached",
+        limit=hotel_limit,
+        mode=mode,
     )
     hotel_rows = hotel_result["hotels"]
     ranking_hotels = hotel_rows
@@ -92,8 +92,7 @@ def _load_map_recommendations(
         budget,
         hotels=ranking_hotels,
     )
-    summary, passed = generate_summary(top_places, top_neighbourhoods)
-    return hotel_result, top_places, top_neighbourhoods, summary, passed
+    return hotel_result, top_places, top_neighbourhoods
 
 
 def _show_message_sources(message: Dict[str, Any]) -> None:
@@ -245,10 +244,10 @@ def _render_chat_message(message: Dict[str, Any]) -> None:
                 _has_priced_rows(message.get("tables")),
                 message.get("source_kind") == "live",
             )
-            if "outlook" in (message.get("tables") or {}):
+            if {"outlook", "incident_categories", "incident_ranking"}.intersection(message.get("tables") or {}):
                 _render_incident_note()
             for table_name, csv_text in (message.get("tables") or {}).items():
-                st.caption(f"Table: {table_name}")
+                st.caption(f"Table: {table_name.replace('_', ' ').title()}")
                 if not csv_text.strip():
                     st.caption(f"No {table_name.replace('_', ' ')} results are available.")
                     continue
@@ -264,6 +263,12 @@ def _render_chat_message(message: Dict[str, Any]) -> None:
                     else:
                         table = table.rename(columns={
                             "avg_incidents": "Reported incidents (monthly average)",
+                            "reported_incidents": "Reported incidents",
+                            "category": "Category",
+                            "offence": "Offence type",
+                            "most_common_offences": "Most common offence types",
+                            "price_per_person_per_night": "Nightly price per person (USD)",
+                            "total_per_person": "Stay total per person (USD)",
                         })
                         st.dataframe(table, width="stretch", hide_index=True)
             _show_message_sources(message)
@@ -288,64 +293,96 @@ def _new_conversation() -> None:
     st.session_state["safe_stay_details"] = {}
 
 
-def _render_chat_tab() -> None:
+def _follow_chat_reply(message_count: int) -> None:
+    scroll_script = f"""
+    <script>
+        (() => {{
+            const selector = '[data-testid="stChatInput"]';
+            const root = document.querySelector(selector) ? document : window.parent.document;
+            const composer = root.querySelector(selector);
+            const history = root.querySelector(".st-key-safe_stay_chat_history");
+            if (!composer || !history) return;
+
+            const page = root.defaultView;
+            const follow = () => page.requestAnimationFrame(() => {{
+                if (composer.getClientRects().length
+                    && history.querySelectorAll('[data-testid="stChatMessage"]').length === {message_count}) {{
+                    composer.scrollIntoView({{block: "end", behavior: "auto"}});
+                }}
+            }});
+            const observer = new page.ResizeObserver(follow);
+            observer.observe(history);
+            observer.observe(composer);
+            follow();
+            page.setTimeout(() => observer.disconnect(), 1200);
+        }})();
+    </script>
+    """
+    if "unsafe_allow_javascript" in signature(st.html).parameters:
+        st.html(scroll_script, unsafe_allow_javascript=True)
+    else:
+        from streamlit.components.v1 import html
+
+        html(scroll_script, height=0)
+
+
+def _render_chat_tab(hotel_limit: int) -> None:
     if "safe_stay_history" not in st.session_state:
         _new_conversation()
     if "safe_stay_details" not in st.session_state:
         st.session_state["safe_stay_details"] = {}
 
     history = st.session_state["safe_stay_history"]
-    welcome_message = None
-    if len(history) == 1 and (
+    thread = st.container(key="safe_stay_chat_history")
+    prompt = st.chat_input("Ask about Seattle hotels, places, or neighbourhoods")
+    has_welcome = len(history) == 1 and (
         history[0].get("is_welcome")
         or history[0].get("content", "").startswith("Hi, I'm SafeStay.")
-    ):
-        welcome_message = history[0]
-    else:
-        for message in history:
-            _render_chat_message(message)
-
-    prompt = st.chat_input("Ask about Seattle hotels, places, or neighbourhoods")
-    if not prompt:
-        if welcome_message is not None:
-            _render_chat_message(welcome_message)
+    )
+    if has_welcome and not prompt:
+        _render_chat_message(history[0])
         return
 
-    if welcome_message is not None:
-        history.clear()
+    if prompt:
+        if has_welcome:
+            history.clear()
+        history.append({"role": "user", "content": prompt})
 
-    history.append({
-        "role": "user",
-        "content": prompt,
-    })
-    with st.spinner("Checking Seattle data…"):
-        result = process_request(
-            prompt,
-            state=st.session_state["safe_stay_details"],
-        )
+    with thread:
+        for message in history:
+            _render_chat_message(message)
+        if not prompt:
+            return
 
-    if not result.get("answer") and result.get("tables"):
-        answer = "I couldn’t validate a written summary, so I’m showing the result tables only."
-    else:
-        answer = result.get("answer") or "I couldn’t complete that request."
+        with st.spinner("Checking Seattle data…"):
+            result = process_request(
+                prompt,
+                state=st.session_state["safe_stay_details"],
+                hotel_limit=hotel_limit,
+            )
 
-    assistant_message = {
-        "role": "assistant",
-        "content": answer,
-        "tables": result.get("tables", {}),
-        "sources": result.get("sources", []),
-        "retrieved_at": result.get("retrieved_at"),
-        "source_kind": result.get("source_kind"),
-        "price_age": result.get("price_age"),
-        "notices": result.get("notices", []),
-        "declined": result.get("declined", False),
-    }
-    history.append(assistant_message)
-    _render_chat_message(history[-2])
-    _render_chat_message(assistant_message)
+        if not result.get("answer") and result.get("tables"):
+            answer = "I couldn’t validate a written summary, so I’m showing the result tables only."
+        else:
+            answer = result.get("answer") or "I couldn’t complete that request."
+
+        assistant_message = {
+            "role": "assistant",
+            "content": answer,
+            "tables": result.get("tables", {}),
+            "sources": result.get("sources", []),
+            "retrieved_at": result.get("retrieved_at"),
+            "source_kind": result.get("source_kind"),
+            "price_age": result.get("price_age"),
+            "notices": result.get("notices", []),
+            "declined": result.get("declined", False),
+        }
+        history.append(assistant_message)
+        _render_chat_message(assistant_message)
+    _follow_chat_reply(len(history))
 
 
-def _render_map_tab() -> None:
+def _render_map_tab(hotel_limit: int) -> None:
     st.subheader("Seattle map")
     today = date.today()
     with st.form("safe_stay_map_filters"):
@@ -386,15 +423,15 @@ def _render_map_tab() -> None:
             step=1,
             key="safe_stay_map_guests",
         )
-        submitted = st.form_submit_button("Load map and recommendations")
+        actions = st.columns(3)
+        submitted = actions[0].form_submit_button("Load map and recommendations")
+        refresh_live = actions[1].form_submit_button("Refresh live prices")
+        use_cached = actions[2].form_submit_button("Use cached prices")
 
-    if submitted:
+    if submitted or refresh_live or use_cached:
         selected_month = MONTHS.index(month_name) + 1
+        mode = "live" if refresh_live else "cached" if use_cached else "auto"
         try:
-            source_version = "|".join((
-                _file_version(INCIDENTS_FILE),
-                _file_version(ATTRACTIONS_FILE),
-            ))
             with st.spinner("Loading selected-date Seattle hotels and recommendations..."):
                 bundle = _load_map_recommendations(
                     selected_month,
@@ -402,7 +439,8 @@ def _render_map_tab() -> None:
                     check_in.isoformat(),
                     int(nights),
                     int(guests),
-                    source_version,
+                    hotel_limit,
+                    mode,
                 )
                 geojson = _load_geojson(
                     str(BOUNDARY_FILE),
@@ -410,6 +448,8 @@ def _render_map_tab() -> None:
                 )
             st.session_state["safe_stay_map_bundle"] = bundle
             st.session_state["safe_stay_map_geojson"] = geojson
+            st.session_state["safe_stay_map_display_budget"] = float(budget)
+            st.session_state.pop("safe_stay_map_summary", None)
         except (OSError, ValueError, KeyError, ImportError, RuntimeError) as exc:
             st.error(f"Could not load Seattle recommendations: {exc}")
             return
@@ -420,7 +460,7 @@ def _render_map_tab() -> None:
         st.info("Choose travel details and load the map to see hotels and recommendations.")
         return
 
-    hotel_result, places, neighbourhoods, summary, summary_passed = bundle
+    hotel_result, places, neighbourhoods = bundle[:3]
 
     boundary_neighbourhoods = {
         str((feature.get("properties") or {}).get("neighborhood", "")).strip().upper()
@@ -430,12 +470,12 @@ def _render_map_tab() -> None:
     hotel_points = pd.DataFrame(hotel_result["hotels"])
     if not hotel_points.empty:
         hotel_points["kind"] = "Hotel"
-        hotel_points["color"] = "#0F766E"
+        hotel_points["color"] = "#87296F"
 
     attraction_points = places.copy()
     if not attraction_points.empty:
         attraction_points["kind"] = "Attraction"
-        attraction_points["color"] = "#F97316"
+        attraction_points["color"] = "#D24F63"
 
     map_points = pd.concat(
         [hotel_points, attraction_points],
@@ -451,19 +491,23 @@ def _render_map_tab() -> None:
                 map_points["neighbourhood"].astype(str).str.upper().isin(boundary_neighbourhoods)
             ]
 
-    priced_hotels = hotel_result["hotels"]
+    priced_hotels = [row for row in hotel_result["hotels"] if row.get("price_per_night") is not None]
     price_ages = [
         float(row["cache_age_seconds"])
         for row in priced_hotels
         if isinstance(row.get("cache_age_seconds"), (int, float))
     ]
     live_prices = any(row.get("live") is True for row in priced_hotels)
-    if live_prices:
+    if live_prices and price_ages:
+        price_badge = f"Prices: live and cached, oldest cache {max(price_ages) / 3600:.1f} hours old"
+    elif live_prices:
         price_badge = "Prices: live"
     elif price_ages:
         price_badge = f"Prices: cached, {max(price_ages) / 3600:.1f} hours old"
-    else:
+    elif priced_hotels:
         price_badge = "Prices: cached, age unavailable"
+    else:
+        price_badge = "Prices: unavailable for this stay"
     st.markdown(
         f'<div class="price-badge">{price_badge}</div>',
         unsafe_allow_html=True,
@@ -471,7 +515,7 @@ def _render_map_tab() -> None:
     _render_price_fallback_notice(
         hotel_result.get("notices"),
         max(price_ages) if price_ages else None,
-        any(row.get("price_per_night") is not None for row in priced_hotels),
+        bool(priced_hotels),
         live_prices,
     )
 
@@ -480,7 +524,7 @@ def _render_map_tab() -> None:
         errors="coerce",
     )
     hotels_within_budget = int(
-        hotel_prices.le(float(budget)).fillna(False).sum()
+        hotel_prices.le(st.session_state.get("safe_stay_map_display_budget", float(budget))).fillna(False).sum()
     )
     metric_columns = st.columns(3)
     metric_columns[0].metric("Hotels within budget", hotels_within_budget)
@@ -630,19 +674,25 @@ def _render_map_tab() -> None:
             hide_index=True,
         )
 
-    if summary_passed:
+    if st.button("Summarize recommendations", key="safe_stay_summarize_map"):
+        with st.spinner("Writing and checking the summary..."):
+            summary, passed = generate_summary(places, neighbourhoods)
+        st.session_state["safe_stay_map_summary"] = (summary, passed)
+    summary, passed = st.session_state.get("safe_stay_map_summary", ("", False))
+    if passed:
         st.subheader("Summary")
         st.markdown(summary)
+    elif summary:
+        st.info(summary)
 
 
-st.markdown(
+st.html(
     """
     <div class="safestay-hero">
         <h1>SafeStay</h1>
         <p>Plan a Seattle stay with open data</p>
     </div>
-    """,
-    unsafe_allow_html=True,
+    """
 )
 
 with st.sidebar:
@@ -651,14 +701,19 @@ with st.sidebar:
         "Ask about Seattle hotels, attractions, neighbourhoods, or reported "
         "incidents. Results use local data and show their sources."
     )
+    demo_hotel_search = st.checkbox(
+        f"Demo hotel search ({DEMO_HOTEL_LIMIT} hotels)",
+        help="Use a smaller hotel sample for Chat and Map searches.",
+    )
     if st.button("New conversation", key="safe_stay_new_conversation"):
         _new_conversation()
         st.rerun()
 
 chat_tab, map_tab = st.tabs(["Chat", "Map"])
+hotel_limit = DEMO_HOTEL_LIMIT if demo_hotel_search else DEFAULT_HOTELS
 
 with chat_tab:
-    _render_chat_tab()
+    _render_chat_tab(hotel_limit)
 
 with map_tab:
-    _render_map_tab()
+    _render_map_tab(hotel_limit)

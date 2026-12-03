@@ -18,6 +18,8 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
+from src.common.api_usage import record_api_call
+
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
@@ -250,6 +252,7 @@ def _request_with_retries(
             _reserve_groq_tokens(reserved)
 
         try:
+            record_api_call(provider)
             response = requests.post(
                 url,
                 headers=headers,
@@ -568,6 +571,14 @@ def _strip_hotel_names(text, hotel_names):
     return text
 
 
+def _csv_without_columns(cells, excluded):
+    line = io.StringIO()
+    csv.writer(line, lineterminator="").writerow(
+        cell for index, cell in enumerate(cells) if index not in excluded
+    )
+    return line.getvalue()
+
+
 def _strip_rank_columns(text):
     try:
         decoded = json.loads(text)
@@ -614,10 +625,7 @@ def _strip_rank_columns(text):
             except csv.Error:
                 cells = []
             if len(cells) > max(csv_rank_columns):
-                output.append(",".join(
-                    cell for index, cell in enumerate(cells)
-                    if index not in csv_rank_columns
-                ))
+                output.append(_csv_without_columns(cells, csv_rank_columns))
                 continue
             csv_rank_columns = None
 
@@ -632,8 +640,10 @@ def _strip_rank_columns(text):
         ]
         if rank_columns and "," in line:
             csv_rank_columns = rank_columns
+            output.append(_csv_without_columns(cells, rank_columns))
+        else:
+            output.append(line)
         markdown_rank_columns = None
-        output.append(line)
 
     return "\n".join(output)
 

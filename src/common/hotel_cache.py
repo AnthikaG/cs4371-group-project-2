@@ -3,12 +3,14 @@
 import hashlib
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
 import requests
+
+from src.common.api_usage import record_api_call
 
 
 CACHE_ROOT = Path(__file__).resolve().parents[2] / "cache" / "hotels"
@@ -35,6 +37,30 @@ def _usable(record, params, result_list):
     )
 
 
+def cached_xotelo_stays():
+    """Return distinct check-in dates, lengths, and guest counts with saved quotes."""
+    stays = set()
+    for path in (CACHE_ROOT / "xotelo").glob("*/*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if not record["endpoint"].endswith("/rates"):
+                continue
+            params = record["params"]
+            if params.get("rooms") != 1 or params.get("currency") != "USD":
+                continue
+            if not _usable(record, params, "rates") or not record["data"]["result"]["rates"]:
+                continue
+            check_in = date.fromisoformat(params["chk_in"])
+            check_out = date.fromisoformat(params["chk_out"])
+            guests = params["adults"]
+            nights = (check_out - check_in).days
+            if nights > 0 and type(guests) is int and 1 <= guests <= 32:
+                stays.add((check_in, nights, guests))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return sorted(stays)
+
+
 def get_response(source, url, params, mode, *, api_key=None, result_list=None):
     """Return a response and its live flag. An offline cache miss returns None."""
     identity = json.dumps([url, params], sort_keys=True).encode()
@@ -56,6 +82,7 @@ def get_response(source, url, params, mode, *, api_key=None, result_list=None):
         time.sleep(max(0, 1 - elapsed))
         _last_call[source] = time.monotonic()
         try:
+            record_api_call(source)
             response = requests.get(url, params=query, timeout=(4, 10),
                                     headers={"User-Agent": "SafeStay-CS4371-Group08"})
         except requests.RequestException as exc:

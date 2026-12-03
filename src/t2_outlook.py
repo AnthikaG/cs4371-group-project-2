@@ -20,15 +20,17 @@ Write a concise summary of the supplied historical data.
 
 Rules:
 - Write three short paragraphs, one for each group.
-- Include representative neighbourhoods and their incident counts.
-- Copy numerical values exactly from the supplied data.
-- Do not calculate percentages or round numbers.
-- Do not introduce new numerical values.
+- In each paragraph, name two neighbourhoods from that group and copy
+  each one's avg_incidents as an exact number of reported incidents.
+- For the seasonal group, also copy each named neighbourhood's seasonal_ratio.
+- Use the form "NAME averaged X reported incidents" to tie each value to its row.
+- Leave overall averages and city share in the table. Do not calculate ranges,
+  totals or percentages, round numbers, or introduce any new numbers.
 - Do not use tables or numbered lists.
 - Do not predict future incidents.
 - Do not make assumptions about population or traffic.
 - Refer only to reported incidents, not dangerous or safe areas.
-- Explain that reported incidents do not directly measure visitor risk.
+- End by explaining that reported incidents do not directly measure visitor risk.
 """.strip()
 
 
@@ -151,7 +153,9 @@ def outlook(month):
 def generate_summary(rows):
     """Generate a grounded summary and validate its numbers."""
 
-    source = rows.to_json(orient="records")
+    source = rows[[
+        "neighbourhood", "month", "group", "avg_incidents", "seasonal_ratio",
+    ]].to_json(orient="records")
 
     user_prompt = (
         "Explain the following historical Seattle "
@@ -177,11 +181,11 @@ def generate_summary(rows):
                 MAIN_MODEL
             )
 
-            if check_numbers(summary, rows, require_numbers=True):
+            if check_numbers(summary, source, require_numbers=True):
                 return summary, True
 
-        except RuntimeError:
-            continue
+        except (RuntimeError, OSError):
+            break
 
     return (
         "The LLM summary could not be generated or validated. "
@@ -198,6 +202,7 @@ def save_outlook(month):
 
     rows = outlook(month)
     summary, passed = generate_summary(rows)
+    summary = "\n".join(line.rstrip() for line in summary.strip().splitlines())
 
     OUTPUTS.mkdir(parents=True, exist_ok=True)
 

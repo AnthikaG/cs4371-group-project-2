@@ -137,6 +137,19 @@ class CheckNumbersTests(unittest.TestCase):
         self.assertFalse(check_numbers("July 2024.", rows))
         self.assertTrue(check_numbers("The data covers 2022-2024.", rows))
 
+    def test_ranked_csv_keeps_adjacent_price_and_hotel_count_separate(self):
+        rows = (
+            "neighbourhood,hotels_within_budget,median_nightly_price,rank\n"
+            "SLU/CASCADE,11,150.0,1\n"
+            "QUEEN ANNE,5,144.0,2\n"
+        )
+        self.assertTrue(check_numbers(
+            "SLU/CASCADE has 11 hotels within budget and a median price of $150.",
+            rows,
+        ))
+        self.assertFalse(check_numbers("SLU/CASCADE has 11,150 hotels.", rows))
+        self.assertNotIn(Decimal("2"), extract_numbers(rows))
+
     def test_extracts_decimal_values_next_to_units(self):
         examples = (
             ("61.72 F", Decimal("61.72")),

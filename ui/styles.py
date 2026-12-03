@@ -5,6 +5,18 @@ def inject_css() -> None:
     st.markdown(
         """
         <style>
+        :root {
+            --ss-ink: #321B45;
+            --ss-muted: #674D73;
+            --ss-berry: #87296F;
+            --ss-coral: #D24F63;
+            --ss-border: #E6CFE8;
+            --ss-lavender: #F3E6F5;
+            --ss-blush: #FBEAF2;
+            --ss-paper: #FFFBFE;
+            --ss-card-shadow: 0 8px 24px rgba(49, 23, 70, 0.07);
+        }
+
         html, body, [class*="stApp"], [class*="st-"], button, input,
         textarea, select {
             font-family: "Times New Roman", Times, serif !important;
@@ -34,48 +46,67 @@ def inject_css() -> None:
             padding: 1.75rem 2rem 3rem;
         }
 
-        [data-testid="stAppViewContainer"] {
-            background:
-                radial-gradient(circle at 4% 2%, rgba(20, 184, 166, 0.08), transparent 28%),
-                linear-gradient(135deg, #F7FBFA 0%, #F1F8F6 55%, #F8FBFA 100%);
+        [data-testid="stSidebar"] {
+            background: #A34491;
+            border-right: 1px solid var(--ss-border);
         }
 
-        [data-testid="stSidebar"] > div:first-child {
-            background: linear-gradient(180deg, #EAF5F2 0%, #F4F9F8 100%);
-            border-right: 1px solid #DCEBE7;
+        [data-testid="stSidebar"] h3,
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p,
+        [data-testid="stSidebar"] [data-testid="stCheckbox"] label p,
+        [data-testid="stSidebarHeader"] button {
+            color: #FFFFFF;
         }
 
         .safestay-hero {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: clamp(16rem, 34vw, 23rem);
             margin-bottom: 1.25rem;
-            padding: 1.4rem 1.75rem;
-            color: #0F172A;
-            background: linear-gradient(125deg, #E0F2EE, #F0F8F6 68%, #E9F6F3);
-            border: 1px solid #D4E9E3;
+            padding: 1.5rem;
+            text-align: center;
+            color: #FFFFFF;
+            background-color: #532760;
+            background-image:
+                radial-gradient(ellipse at center, rgba(34, 12, 50, 0.58), rgba(34, 12, 50, 0.12) 72%),
+                url("./app/static/seattle-pixel-sunset.png");
+            background-position: center, 24% top;
+            background-repeat: no-repeat;
+            background-size: cover;
+            border: 1px solid rgba(88, 38, 104, 0.24);
             border-radius: 22px;
-            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.055);
+            box-shadow: 0 14px 32px rgba(64, 28, 83, 0.20);
         }
 
         .safestay-hero h1 {
             margin: 0;
-            color: #0F766E;
-            font-size: 2.05rem;
-            line-height: 1.15;
+            padding: 0;
+            color: #FFFFFF;
+            font-size: clamp(3.25rem, 8vw, 6rem);
+            font-weight: 800;
+            letter-spacing: -0.035em;
+            line-height: 1;
+            text-shadow: 0 3px 20px rgba(26, 9, 43, 0.75);
         }
 
         .safestay-hero p {
-            margin: 0.5rem 0 0;
-            color: #475569;
-            font-size: 1rem;
+            margin: 0.65rem 0 0;
+            color: #FFFFFF;
+            font-size: clamp(1rem, 2vw, 1.25rem);
+            font-weight: 600;
+            text-shadow: 0 2px 8px rgba(26, 9, 43, 0.85);
         }
 
         [data-testid="stChatMessage"],
         [data-testid="stExpander"],
         [data-testid="stForm"],
         [data-testid="stMetric"] {
-            border: 1px solid #E1ECE9;
+            border: 1px solid var(--ss-border);
             border-radius: 20px;
-            background: rgba(255, 255, 255, 0.94);
-            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.055);
+            background: var(--ss-paper);
+            box-shadow: var(--ss-card-shadow);
         }
 
         [data-testid="stChatMessage"] {
@@ -85,8 +116,7 @@ def inject_css() -> None:
 
         [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
             margin-left: 8%;
-            background: #EDF7F5;
-            border-color: #D8EAE5;
+            background: var(--ss-blush);
         }
 
         [data-testid="stChatMessageAvatarAssistant"] {
@@ -95,7 +125,7 @@ def inject_css() -> None:
             height: 2.7rem;
             place-items: center;
             color: #FFFFFF;
-            background: #0F766E;
+            background: var(--ss-berry);
             border-radius: 50%;
         }
 
@@ -111,9 +141,9 @@ def inject_css() -> None:
             display: inline-flex;
             margin: 0.25rem 0 1rem;
             padding: 0.45rem 0.8rem;
-            color: #0F766E;
-            background: #E8F5F2;
-            border: 1px solid #D2E8E2;
+            color: var(--ss-berry);
+            background: var(--ss-blush);
+            border: 1px solid var(--ss-border);
             border-radius: 999px;
             font-weight: 600;
         }
@@ -121,9 +151,9 @@ def inject_css() -> None:
         .incident-note {
             margin: 0.6rem 0 1rem;
             padding: 0.8rem 1rem;
-            color: #334155;
-            background: #F4F9F8;
-            border: 1px solid #DCEBE7;
+            color: var(--ss-muted);
+            background: var(--ss-lavender);
+            border: 1px solid var(--ss-border);
             border-radius: 16px;
             font-size: 0.95rem;
         }
@@ -145,61 +175,71 @@ def inject_css() -> None:
         }
 
         .map-legend-dot.hotel {
-            background: #0F766E;
+            background: var(--ss-berry);
         }
 
         .map-legend-dot.attraction {
-            background: #F97316;
+            background: var(--ss-coral);
         }
 
-        .stTabs [data-baseweb="tab-list"] {
+        [data-testid="stAppViewContainer"] [role="tablist"] {
             gap: 0.6rem;
             border-bottom: 0;
         }
 
-        .stTabs [data-baseweb="tab"] {
+        [data-testid="stAppViewContainer"] [role="tab"] {
             height: auto;
             padding: 0.55rem 1.15rem;
-            color: #0F172A;
-            background: rgba(255, 255, 255, 0.8);
-            border: 1px solid #DCEBE7;
+            color: var(--ss-ink);
+            background: var(--ss-paper);
+            border: 1px solid var(--ss-border);
             border-radius: 999px;
         }
 
-        .stTabs [data-baseweb="tab"][aria-selected="true"] {
+        [data-testid="stAppViewContainer"] [role="tab"][aria-selected="true"] {
             color: #FFFFFF;
-            background: #0F766E;
-            border-color: #0F766E;
+            background: var(--ss-berry);
+            border-color: var(--ss-berry);
         }
 
-        .stTabs [data-baseweb="tab-highlight"],
-        .stTabs [data-baseweb="tab-border"] {
+        [role="tablist"] [data-baseweb="tab-highlight"],
+        [role="tablist"] [data-baseweb="tab-border"],
+        [role="tablist"] .react-aria-SelectionIndicator {
             display: none;
         }
 
         [data-testid="stSidebar"] [data-testid="stButton"] > button {
             width: 100%;
             border-radius: 14px;
-            border-color: #CFE3DE;
-            background: rgba(255, 255, 255, 0.8);
+            border-color: var(--ss-border);
+            background: var(--ss-paper);
         }
 
-        [data-testid="stChatInput"] [data-baseweb="textarea"] {
-            background: #FFFFFF !important;
-            border: 1px solid #D6E7E2 !important;
+        [data-testid="stChatInput"] [data-baseweb="textarea"],
+        [data-testid="stChatInput"]:not(:has([data-baseweb="textarea"])) > div:first-child {
+            background: var(--ss-paper) !important;
+            border: 1px solid var(--ss-border) !important;
             border-radius: 22px !important;
-            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+            box-shadow: var(--ss-card-shadow);
         }
 
         [data-testid="stChatInput"] button {
             color: #FFFFFF !important;
-            background: #0F766E !important;
+            background: var(--ss-berry) !important;
             border-radius: 50% !important;
         }
 
         [data-testid="stChatInput"] button:disabled {
-            color: #64748B !important;
-            background: #E7F0EE !important;
+            color: var(--ss-muted) !important;
+            background: var(--ss-lavender) !important;
+        }
+
+        @media (max-width: 600px) {
+            [data-testid="stAppViewBlockContainer"],
+            .main .block-container {
+                padding-right: 1rem;
+                padding-left: 1rem;
+            }
         }
 
         #MainMenu,

@@ -2,6 +2,7 @@
   {
     "id": "adapted_01_cheapest_hotel",
     "request": "Cheapest hotel in Seattle for two nights from 14 December, two adults, under $150 a night.",
+    "check_in_text": "14 December",
     "expected": {
       "city": "Seattle",
       "check_in": "2026-12-14",
@@ -71,7 +72,7 @@
       "month": null,
       "preferences": null,
       "intent": "hotels",
-      "behavior": "decline"
+      "behavior": "ask_followup"
     }
   },
   {
@@ -167,6 +168,7 @@
   {
     "id": "own_12_march_start",
     "request": "Cheapest Seattle hotel from March 12 2027 for 4 nights, 3 guests, max $250.",
+    "check_in_text": "March 12 2027",
     "expected": {
       "city": "Seattle",
       "check_in": "2027-03-12",
@@ -327,6 +329,22 @@
       "preferences": null,
       "intent": "hotels",
       "behavior": "ask_followup"
+    }
+  },
+  {
+    "id": "own_23_combined_stay",
+    "request": "Show the Seattle reported incident outlook for December, find the cheapest hotel and the cheapest outside the five highest-count neighbourhoods for 2 nights from 2026-12-12 for 2 adults under $180, and list hotels near the recommended option.",
+    "expected": {
+      "city": "Seattle",
+      "check_in": "2026-12-12",
+      "nights": 2,
+      "guests": 2,
+      "max_price_per_night": 180,
+      "month": 12,
+      "preferences": null,
+      "intent": "hotels",
+      "actions": ["outlook", "hotels", "nearby"],
+      "behavior": "answer"
     }
   }
 ]
